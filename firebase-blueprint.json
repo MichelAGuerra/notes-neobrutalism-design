@@ -1,0 +1,211 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile with preferences including language and motion",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "User display name"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "User email address"
+        },
+        "preferences": {
+          "type": "object",
+          "description": "User workspace preferences"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update"
+        }
+      },
+      "required": ["preferences"]
+    },
+    "Folder": {
+      "title": "Folder",
+      "description": "Category folder for organizing cartoon notes",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Name of the folder"
+        },
+        "color": {
+          "type": "string",
+          "description": "Color palette identifier"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO updated timestamp"
+        }
+      },
+      "required": ["name", "color"]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "Cartoon workspace note document",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Note title"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 100000,
+          "description": "Note rich or plain text content"
+        },
+        "searchableText": {
+          "type": "string",
+          "maxLength": 100000,
+          "description": "Normalized searchable text"
+        },
+        "folderId": {
+          "type": "string",
+          "description": "Folder reference ID or empty"
+        },
+        "color": {
+          "type": "string",
+          "description": "Color theme ID"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["active", "archived", "trashed"],
+          "description": "Lifecycle state of the note"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether note is pinned to top"
+        },
+        "tagIds": {
+          "type": "array",
+          "description": "Associated tag IDs"
+        },
+        "version": {
+          "type": "number",
+          "description": "Optimistic concurrency version number"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Last updated timestamp"
+        }
+      },
+      "required": ["title", "color", "state"]
+    },
+    "Tag": {
+      "title": "Tag",
+      "description": "User defined tag for notes",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Tag name"
+        },
+        "color": {
+          "type": "string",
+          "description": "Tag badge color"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp"
+        }
+      },
+      "required": ["name"]
+    },
+    "Template": {
+      "title": "Template",
+      "description": "Pre-defined or user-defined note starter template",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Template title"
+        },
+        "content": {
+          "type": "string",
+          "description": "Starter content"
+        },
+        "category": {
+          "type": "string",
+          "description": "Category or use case"
+        },
+        "isCustom": {
+          "type": "boolean",
+          "description": "True if created by the user"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp"
+        }
+      },
+      "required": ["name", "content"]
+    },
+    "NoteVersion": {
+      "title": "NoteVersion",
+      "description": "Snapshot of note history (max 50 versions)",
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string",
+          "description": "Content at this snapshot"
+        },
+        "title": {
+          "type": "string",
+          "description": "Title at this snapshot"
+        },
+        "version": {
+          "type": "number",
+          "description": "Sequential version number"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Snapshot timestamp"
+        }
+      },
+      "required": ["content", "version", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile document with language, theme, and motion preferences"
+    },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": "Folder",
+      "description": "User folders"
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": "Note",
+      "description": "User notes"
+    },
+    "/users/{userId}/notes/{noteId}/versions/{versionId}": {
+      "schema": "NoteVersion",
+      "description": "Historical snapshots for a note"
+    },
+    "/users/{userId}/tags/{tagId}": {
+      "schema": "Tag",
+      "description": "User custom tags"
+    },
+    "/users/{userId}/templates/{templateId}": {
+      "schema": "Template",
+      "description": "User custom templates"
+    }
+  }
+}

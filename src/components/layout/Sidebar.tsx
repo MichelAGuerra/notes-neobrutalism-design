@@ -1,23 +1,29 @@
 import React from 'react';
 import { 
   Plus, Folder, FileText, Trash2, Archive, Calendar, 
-  Smile, ArrowUpRight, Download, Upload
+  Smile, ArrowUpRight, Download, Tag as TagIcon, BookOpen, Settings
 } from 'lucide-react';
-import { Folder as FolderType, NavView } from '../../types';
+import { Folder as FolderType, Tag, NavView } from '../../types';
 import { getBgColorClass } from '../../constants/theme';
+import { useI18n } from '../../contexts/I18nContext';
 
 export interface SidebarProps {
   currentNav: NavView;
   setCurrentNav: (nav: NavView) => void;
   folders: FolderType[];
+  tags: Tag[];
   notesCount: {
     active: number;
     archive: number;
     trash: number;
   };
   getFolderNoteCount: (folderId: string) => number;
+  getTagNoteCount: (tagId: string) => number;
   onOpenAddModal: (type?: 'note' | 'folder') => void;
   onRequestDeleteFolder: (folder: FolderType, e: React.MouseEvent) => void;
+  onOpenTagsModal: () => void;
+  onOpenTemplatesModal: () => void;
+  onOpenSettingsModal: () => void;
   onOpenProModal: () => void;
   onOpenExportModal: () => void;
   isProUnlocked: boolean;
@@ -27,59 +33,70 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentNav,
   setCurrentNav,
   folders,
+  tags,
   notesCount,
   getFolderNoteCount,
+  getTagNoteCount,
   onOpenAddModal,
   onRequestDeleteFolder,
+  onOpenTagsModal,
+  onOpenTemplatesModal,
+  onOpenSettingsModal,
   onOpenProModal,
   onOpenExportModal,
   isProUnlocked,
 }) => {
+  const { t } = useI18n();
+
   return (
     <aside className="w-full md:w-68 lg:w-72 bg-white border-b-4 md:border-b-0 md:border-r-4 border-black p-5 flex flex-col justify-between shrink-0 shadow-[4px_0px_0px_0px_rgba(0,0,0,0.05)]">
       <div>
         {/* LOGO */}
-        <div className="flex items-center space-x-3 mb-7">
+        <div className="flex items-center space-x-3 mb-6">
           <div className="w-12 h-12 bg-[#FF91A4] border-4 border-black rounded-2xl shadow-[3px_3px_0px_0px_#000] flex items-center justify-center font-black text-xl rotate-[-3deg] select-none">
             N+
           </div>
           <div>
             <div className="flex items-center space-x-1.5">
-              <h1 className="text-2xl font-black tracking-tight leading-none uppercase">Notes Plus</h1>
+              <h1 className="text-2xl font-black tracking-tight leading-none uppercase">
+                {t.common.appName}
+              </h1>
               {isProUnlocked && (
                 <span className="text-[10px] font-black bg-yellow-300 border-2 border-black px-1.5 py-0.2 rounded-md uppercase">
                   PRO
                 </span>
               )}
             </div>
-            <span className="text-[11px] font-black text-gray-500 tracking-wider uppercase">Cartoon Edition</span>
+            <span className="text-[11px] font-black text-gray-500 tracking-wider uppercase">
+              {t.common.edition}
+            </span>
           </div>
         </div>
 
         {/* ADD NEW BUTTON */}
         <button
           onClick={() => onOpenAddModal('note')}
-          className="w-full bg-[#FFDE59] hover:bg-[#ffe575] text-black border-4 border-black rounded-2xl py-3 px-4 font-black flex items-center justify-center space-x-2.5 shadow-[4px_4px_0px_0px_#000] active:translate-x-1 active:translate-y-1 active:shadow-none hover:-translate-y-0.5 transition-all mb-7 group cursor-pointer"
+          className="w-full bg-[#FFDE59] hover:bg-[#ffe575] text-black border-4 border-black rounded-2xl py-3 px-4 font-black flex items-center justify-center space-x-2.5 shadow-[4px_4px_0px_0px_#000] active:translate-x-1 active:translate-y-1 active:shadow-none hover:-translate-y-0.5 transition-all mb-6 group cursor-pointer"
         >
           <div className="bg-black text-white p-1 rounded-lg group-hover:rotate-90 transition-transform">
             <Plus className="w-4 h-4 stroke-[3]" />
           </div>
-          <span className="text-base tracking-wide uppercase">Add New Note</span>
+          <span className="text-base tracking-wide uppercase">{t.common.addNote}</span>
         </button>
 
         {/* NAVIGATION LINKS */}
-        <nav className="space-y-2">
+        <nav className="space-y-1.5">
           <button
             onClick={() => setCurrentNav('all')}
-            className={`w-full flex items-center justify-between p-3 rounded-2xl border-3 font-black text-sm transition-all cursor-pointer ${
+            className={`w-full flex items-center justify-between p-2.5 rounded-2xl border-3 font-black text-xs md:text-sm transition-all cursor-pointer ${
               currentNav === 'all'
                 ? 'bg-[#70D6FF] border-black shadow-[3px_3px_0px_0px_#000] translate-x-0.5'
                 : 'bg-transparent border-transparent hover:border-black hover:bg-gray-100 hover:shadow-[2px_2px_0px_0px_#000]'
             }`}
           >
-            <div className="flex items-center space-x-3">
-              <FileText className="w-5 h-5 stroke-[2.5]" />
-              <span>All Notes</span>
+            <div className="flex items-center space-x-2.5">
+              <FileText className="w-4 h-4 stroke-[2.5]" />
+              <span>{t.common.allNotes}</span>
             </div>
             <span className="bg-black text-white px-2 py-0.5 rounded-lg text-xs font-black">
               {notesCount.active}
@@ -88,32 +105,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <button
             onClick={() => setCurrentNav('calendar')}
-            className={`w-full flex items-center justify-between p-3 rounded-2xl border-3 font-black text-sm transition-all cursor-pointer ${
+            className={`w-full flex items-center justify-between p-2.5 rounded-2xl border-3 font-black text-xs md:text-sm transition-all cursor-pointer ${
               currentNav === 'calendar'
                 ? 'bg-[#C77DFF] border-black shadow-[3px_3px_0px_0px_#000] translate-x-0.5'
                 : 'bg-transparent border-transparent hover:border-black hover:bg-gray-100 hover:shadow-[2px_2px_0px_0px_#000]'
             }`}
           >
-            <div className="flex items-center space-x-3">
-              <Calendar className="w-5 h-5 stroke-[2.5]" />
-              <span>Calendar View</span>
+            <div className="flex items-center space-x-2.5">
+              <Calendar className="w-4 h-4 stroke-[2.5]" />
+              <span>{t.common.calendarView}</span>
             </div>
-            <span className="text-[10px] uppercase font-black bg-white border-2 border-black px-1.5 py-0.5 rounded-md">
-              Live
-            </span>
           </button>
 
           <button
             onClick={() => setCurrentNav('archive')}
-            className={`w-full flex items-center justify-between p-3 rounded-2xl border-3 font-black text-sm transition-all cursor-pointer ${
+            className={`w-full flex items-center justify-between p-2.5 rounded-2xl border-3 font-black text-xs md:text-sm transition-all cursor-pointer ${
               currentNav === 'archive'
                 ? 'bg-[#8AC926] border-black shadow-[3px_3px_0px_0px_#000] translate-x-0.5'
                 : 'bg-transparent border-transparent hover:border-black hover:bg-gray-100 hover:shadow-[2px_2px_0px_0px_#000]'
             }`}
           >
-            <div className="flex items-center space-x-3">
-              <Archive className="w-5 h-5 stroke-[2.5]" />
-              <span>Archive</span>
+            <div className="flex items-center space-x-2.5">
+              <Archive className="w-4 h-4 stroke-[2.5]" />
+              <span>{t.common.archive}</span>
             </div>
             <span className="bg-black text-white px-2 py-0.5 rounded-lg text-xs font-black">
               {notesCount.archive}
@@ -122,15 +136,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <button
             onClick={() => setCurrentNav('trash')}
-            className={`w-full flex items-center justify-between p-3 rounded-2xl border-3 font-black text-sm transition-all cursor-pointer ${
+            className={`w-full flex items-center justify-between p-2.5 rounded-2xl border-3 font-black text-xs md:text-sm transition-all cursor-pointer ${
               currentNav === 'trash'
                 ? 'bg-[#FF91A4] border-black shadow-[3px_3px_0px_0px_#000] translate-x-0.5'
                 : 'bg-transparent border-transparent hover:border-black hover:bg-gray-100 hover:shadow-[2px_2px_0px_0px_#000]'
             }`}
           >
-            <div className="flex items-center space-x-3">
-              <Trash2 className="w-5 h-5 stroke-[2.5]" />
-              <span>Trash</span>
+            <div className="flex items-center space-x-2.5">
+              <Trash2 className="w-4 h-4 stroke-[2.5]" />
+              <span>{t.common.trash}</span>
             </div>
             <span className="bg-black text-white px-2 py-0.5 rounded-lg text-xs font-black">
               {notesCount.trash}
@@ -138,22 +152,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </nav>
 
+        {/* TEMPLATES TRIGGER */}
+        <div className="mt-4">
+          <button
+            type="button"
+            onClick={onOpenTemplatesModal}
+            className="w-full flex items-center space-x-2.5 p-2 rounded-xl border-2 border-black bg-yellow-100 hover:bg-yellow-200 font-black text-xs uppercase shadow-[2px_2px_0px_0px_#000] active:translate-y-0.5 transition-all cursor-pointer"
+          >
+            <BookOpen className="w-4 h-4 text-black stroke-[2.5]" />
+            <span>{t.templates.modalTitle}</span>
+          </button>
+        </div>
+
         {/* FOLDERS SECTION */}
-        <div className="mt-7">
-          <div className="flex items-center justify-between px-1 mb-2.5">
-            <span className="text-xs font-black text-gray-500 uppercase tracking-wider">Folders</span>
+        <div className="mt-5">
+          <div className="flex items-center justify-between px-1 mb-2">
+            <span className="text-[11px] font-black text-gray-500 uppercase tracking-wider">
+              {t.common.folders}
+            </span>
             <button 
               onClick={() => onOpenAddModal('folder')}
               className="p-1 hover:bg-yellow-200 rounded-lg border-2 border-black bg-white shadow-[2px_2px_0px_0px_#000] active:scale-95 transition-all cursor-pointer"
-              title="Add New Folder"
+              title={t.common.newFolder}
             >
-              <Plus className="w-3.5 h-3.5 stroke-[3]" />
+              <Plus className="w-3 h-3 stroke-[3]" />
             </button>
           </div>
 
-          <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+          <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
             {folders.length === 0 ? (
-              <p className="text-xs font-bold text-gray-400 italic py-2 text-center">No folders yet</p>
+              <p className="text-[11px] font-bold text-gray-400 italic py-1 text-center">Nenhuma pasta</p>
             ) : (
               folders.map((f) => {
                 const count = getFolderNoteCount(f.id);
@@ -162,28 +190,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div
                     key={f.id}
                     onClick={() => setCurrentNav(f.id)}
-                    className={`w-full flex items-center justify-between p-2.5 rounded-xl border-3 font-black text-sm transition-all cursor-pointer group ${
+                    className={`w-full flex items-center justify-between p-2 rounded-xl border-2 font-black text-xs transition-all cursor-pointer group ${
                       isSelected
-                        ? `${getBgColorClass(f.color)} border-black shadow-[3px_3px_0px_0px_#000]`
-                        : 'bg-white border-black/15 hover:border-black hover:bg-gray-50 hover:shadow-[2px_2px_0px_0px_#000]'
+                        ? `${getBgColorClass(f.color)} border-black shadow-[2px_2px_0px_0px_#000]`
+                        : 'bg-white border-black/15 hover:border-black hover:bg-gray-50'
                     }`}
                   >
                     <div className="flex items-center space-x-2 truncate">
-                      <Folder className="w-4 h-4 fill-black/20 shrink-0 text-black stroke-[2.5]" />
+                      <Folder className="w-3.5 h-3.5 fill-black/20 shrink-0 text-black stroke-[2.5]" />
                       <span className="truncate">{f.name}</span>
                     </div>
 
-                    <div className="flex items-center space-x-1.5 shrink-0">
-                      <span className="text-[11px] bg-black text-white px-2 py-0.5 rounded-md">
+                    <div className="flex items-center space-x-1 shrink-0">
+                      <span className="text-[10px] bg-black text-white px-1.5 py-0.2 rounded-md">
                         {count}
                       </span>
                       <button
                         type="button"
                         onClick={(e) => onRequestDeleteFolder(f, e)}
-                        className="p-1 rounded-md border-2 border-black bg-white hover:bg-rose-200 text-black opacity-0 group-hover:opacity-100 transition-opacity"
-                        title="Delete folder"
+                        className="p-0.5 rounded-md border border-black bg-white hover:bg-rose-200 text-black opacity-0 group-hover:opacity-100 transition-opacity"
+                        title={t.common.delete}
                       >
-                        <Trash2 className="w-3 h-3 stroke-[3]" />
+                        <Trash2 className="w-2.5 h-2.5 stroke-[3]" />
                       </button>
                     </div>
                   </div>
@@ -192,40 +220,83 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
           </div>
         </div>
+
+        {/* TAGS SECTION */}
+        <div className="mt-4">
+          <div className="flex items-center justify-between px-1 mb-2">
+            <span className="text-[11px] font-black text-gray-500 uppercase tracking-wider">
+              {t.common.tags}
+            </span>
+            <button 
+              onClick={onOpenTagsModal}
+              className="p-1 hover:bg-yellow-200 rounded-lg border-2 border-black bg-white shadow-[2px_2px_0px_0px_#000] active:scale-95 transition-all cursor-pointer"
+              title={t.tags.createTag}
+            >
+              <Plus className="w-3 h-3 stroke-[3]" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-1">
+            {tags.map((tag) => {
+              const isSelected = currentNav === tag.id;
+              const count = getTagNoteCount(tag.id);
+              return (
+                <button
+                  key={tag.id}
+                  onClick={() => setCurrentNav(isSelected ? 'all' : tag.id)}
+                  className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-lg border-2 border-black text-[11px] font-black uppercase transition-all cursor-pointer ${
+                    isSelected ? 'bg-black text-white shadow-[2px_2px_0px_0px_#FFDE59]' : `${getBgColorClass(tag.color)} hover:opacity-85 shadow-[1px_1px_0px_0px_#000]`
+                  }`}
+                >
+                  <span>#{tag.name}</span>
+                  <span className="text-[9px] opacity-75">({count})</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
-      {/* FOOTER ACTIONS & PRO BANNER */}
-      <div className="mt-6 space-y-4">
-        {/* Backup & Restore Action */}
-        <button
-          onClick={onOpenExportModal}
-          className="w-full py-2 px-3 bg-white hover:bg-gray-100 border-2 border-black rounded-xl font-black text-xs uppercase flex items-center justify-center space-x-2 shadow-[2px_2px_0px_0px_#000] active:translate-y-0.5 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5 stroke-[2.5]" />
-          <span>Backup & Export</span>
-        </button>
+      {/* FOOTER ACTIONS */}
+      <div className="mt-5 space-y-3">
+        <div className="flex gap-2">
+          <button
+            onClick={onOpenExportModal}
+            className="flex-1 py-1.5 px-2 bg-white hover:bg-gray-100 border-2 border-black rounded-xl font-black text-[11px] uppercase flex items-center justify-center space-x-1 shadow-[2px_2px_0px_0px_#000] active:translate-y-0.5 cursor-pointer"
+          >
+            <Download className="w-3 h-3 stroke-[2.5]" />
+            <span>Backup</span>
+          </button>
+          <button
+            onClick={onOpenSettingsModal}
+            className="py-1.5 px-2 bg-white hover:bg-gray-100 border-2 border-black rounded-xl font-black text-[11px] uppercase flex items-center justify-center space-x-1 shadow-[2px_2px_0px_0px_#000] active:translate-y-0.5 cursor-pointer"
+            title={t.common.preferences}
+          >
+            <Settings className="w-3 h-3 stroke-[2.5]" />
+          </button>
+        </div>
 
         {/* PRO BANNER CARTOON */}
-        <div className="bg-[#FF9F1C] border-4 border-black rounded-2xl p-4 shadow-[4px_4px_0px_0px_#000] relative overflow-hidden">
-          <div className="flex items-center space-x-3 mb-2">
-            <div className="bg-white p-2 rounded-xl border-3 border-black shadow-[2px_2px_0px_0px_#000] rotate-[-4deg]">
-              <Smile className="w-6 h-6 text-black stroke-[2.5]" />
+        <div className="bg-[#FF9F1C] border-3 border-black rounded-2xl p-3 shadow-[3px_3px_0px_0px_#000] relative overflow-hidden">
+          <div className="flex items-center space-x-2 mb-1.5">
+            <div className="bg-white p-1 rounded-lg border-2 border-black shadow-[1px_1px_0px_0px_#000] rotate-[-4deg]">
+              <Smile className="w-4 h-4 text-black stroke-[2.5]" />
             </div>
             <div>
-              <p className="font-black text-sm leading-tight uppercase">
-                {isProUnlocked ? 'Notes Pro Active' : 'Unlock Notes Pro!'}
+              <p className="font-black text-xs leading-tight uppercase">
+                {isProUnlocked ? 'Pro Active' : 'Notes Pro V2'}
               </p>
-              <p className="text-[10px] font-black text-black/80">
-                {isProUnlocked ? 'All Superpowers Unlocked!' : 'Unlimited space & doodles'}
+              <p className="text-[9px] font-black text-black/80">
+                {isProUnlocked ? 'Espaço & Nuvem ilimitada' : 'Desbloqueie doodles & nuvem'}
               </p>
             </div>
           </div>
           <button 
             onClick={onOpenProModal}
-            className="w-full mt-2 bg-black text-white hover:bg-neutral-900 border-2 border-black rounded-xl py-2 font-black text-xs uppercase flex items-center justify-center space-x-1.5 shadow-[2px_2px_0px_0px_#FFF] active:translate-y-0.5 cursor-pointer"
+            className="w-full mt-1 bg-black text-white hover:bg-neutral-900 border-2 border-black rounded-lg py-1 font-black text-[10px] uppercase flex items-center justify-center space-x-1 shadow-[1px_1px_0px_0px_#FFF] active:translate-y-0.5 cursor-pointer"
           >
-            <span>{isProUnlocked ? 'View Pro Perks' : 'Upgrade Pro'}</span>
-            <ArrowUpRight className="w-3.5 h-3.5 stroke-[3]" />
+            <span>{isProUnlocked ? 'Ver Superpoderes' : 'Upgrade Pro'}</span>
+            <ArrowUpRight className="w-3 h-3 stroke-[3]" />
           </button>
         </div>
       </div>

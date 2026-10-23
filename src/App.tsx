@@ -1,11 +1,22 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Plus, Folder, FolderPlus, FileText, Pin, Trash2, Archive, Calendar as CalendarIcon, 
-  Sparkles, Filter, Check, Clock
+  Sparkles, Filter, Check, Clock, Tag as TagIcon, BookOpen, Settings
 } from 'lucide-react';
 
-import { Note, Folder as FolderType, NavView, TimeFilter, ToastMessage, ConfirmDialogState, ColorId } from './types';
-import { COLOR_PALETTE, INITIAL_FOLDERS, INITIAL_NOTES, getBgColorClass } from './constants/theme';
+import { 
+  Note, Folder as FolderType, Tag, Template, NoteVersion, NavView, TimeFilter, 
+  ToastMessage, ConfirmDialogState, ColorId, SyncStatus 
+} from './types';
+import { COLOR_PALETTE, getBgColorClass } from './constants/theme';
+
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { I18nProvider, useI18n } from './contexts/I18nContext';
+import { 
+  NotesRepository, 
+  FirestoreNotesRepository, 
+  LocalStorageNotesRepository 
+} from './services/repository';
 
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
@@ -17,49 +28,65 @@ import { CalendarView } from './components/notes/CalendarView';
 import { ExportImportModal } from './components/notes/ExportImportModal';
 import { ProModal } from './components/pro/ProModal';
 
+import { AuthModal } from './components/auth/AuthModal';
+import { MigrationModal } from './components/migration/MigrationModal';
+import { TagsModal } from './components/tags/TagsModal';
+import { TemplatesModal } from './components/templates/TemplatesModal';
+import { VersionHistoryModal } from './components/history/VersionHistoryModal';
+import { SettingsModal } from './components/settings/SettingsModal';
+
 import { ConfirmDialog } from './components/common/ConfirmDialog';
 import { ToastContainer } from './components/common/ToastContainer';
 import { CustomButton } from './components/common/CustomButton';
+import { animateCardsStagger } from './lib/gsap';
 
-export default function App() {
-  // LocalStorage state with fallbacks
-  const [folders, setFolders] = useState<FolderType[]>(() => {
-    try {
-      const saved = localStorage.getItem('notes_plus_folders');
-      return saved ? JSON.parse(saved) : INITIAL_FOLDERS;
-    } catch {
-      return INITIAL_FOLDERS;
+function NotesPlusWorkspace() {
+  const { user, profile, loading: authLoading, isGuest } = useAuth();
+  const { lang, setLang, t } = useI18n();
+
+  // Create or switch repository based on user authentication
+  const repository = useMemo<NotesRepository>(() => {
+    if (user && !isGuest) {
+      return new FirestoreNotesRepository(user.uid);
     }
-  });
+    return new LocalStorageNotesRepository();
+  }, [user, isGuest]);
 
-  const [notes, setNotes] = useState<Note[]>(() => {
-    try {
-      const saved = localStorage.getItem('notes_plus_notes');
-      return saved ? JSON.parse(saved) : INITIAL_NOTES;
-    } catch {
-      return INITIAL_NOTES;
-    }
-  });
+  // Data states
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [folders, setFolders] = useState<FolderType[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [customTemplates, setCustomTemplates] = useState<Template[]>([]);
 
-  const [isProUnlocked, setIsProUnlocked] = useState<boolean>(() => {
-    return localStorage.getItem('notes_plus_pro') === 'true';
-  });
+  // Sync state
+  const [hasPendingWrites, setHasPendingWrites] = useState(false);
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
-  // UI state
+  // Navigation and filters
   const [currentNav, setCurrentNav] = useState<NavView>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [folderTimeFilter, setFolderTimeFilter] = useState<TimeFilter>('This Week');
   const [noteTimeFilter, setNoteTimeFilter] = useState<TimeFilter>('All');
 
-  // Modals
+  // Modals state
   const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isProModalOpen, setIsProModalOpen] = useState(false);
 
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false);
+  const [isTagsModalOpen, setIsTagsModalOpen] = useState(false);
+  const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(false);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+
+  // Active items for editing/viewing
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [viewingNote, setViewingNote] = useState<Note | null>(null);
+  const [historyNote, setHistoryNote] = useState<Note | null>(null);
+  const [noteVersions, setNoteVersions] = useState<NoteVersion[]>([]);
   const [editingFolder, setEditingFolder] = useState<FolderType | null>(null);
   const [defaultFolderForNewNote, setDefaultFolderForNewNote] = useState<string>('');
 
@@ -71,8 +98,9 @@ export default function App() {
     onConfirm: () => {},
   });
 
-  // Toast notifications
+  // Toasts
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const cardsContainerRef = useRef<HTMLDivElement>(null);
 
   const showToast = (text: string, type: 'success' | 'info' | 'warning' | 'error' = 'success') => {
     const id = 'toast_' + Date.now() + Math.random().toString(36).substring(2, 5);
@@ -88,70 +116,76 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  // Sync to LocalStorage
+  // Online / Offline listeners
   useEffect(() => {
-    localStorage.setItem('notes_plus_folders', JSON.stringify(folders));
-  }, [folders]);
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
+  // Sync subscriptions from Repository
   useEffect(() => {
-    localStorage.setItem('notes_plus_notes', JSON.stringify(notes));
-  }, [notes]);
-
-  useEffect(() => {
-    localStorage.setItem('notes_plus_pro', String(isProUnlocked));
-  }, [isProUnlocked]);
-
-  // Folder note counts
-  const getFolderNoteCount = (folderId: string) => {
-    return notes.filter((n) => n.folderId === folderId && !n.isTrashed && !n.isArchived).length;
-  };
-
-  const activeNotesCount = notes.filter((n) => !n.isTrashed && !n.isArchived).length;
-  const archiveNotesCount = notes.filter((n) => n.isArchived && !n.isTrashed).length;
-  const trashNotesCount = notes.filter((n) => n.isTrashed).length;
-
-  // Folder CRUD
-  const handleOpenAddFolder = () => {
-    setEditingFolder(null);
-    setIsFolderModalOpen(true);
-  };
-
-  const handleSaveFolder = (folderData: { name: string; color: ColorId }) => {
-    if (editingFolder) {
-      setFolders(folders.map((f) => f.id === editingFolder.id ? { ...f, ...folderData } : f));
-      showToast('Folder updated! 📁');
-    } else {
-      const newFolder: FolderType = {
-        id: 'f_' + Date.now(),
-        name: folderData.name,
-        color: folderData.color,
-        createdAt: new Date().toISOString(),
-      };
-      setFolders([...folders, newFolder]);
-      showToast('Folder created with success! 📁');
-    }
-    setIsFolderModalOpen(false);
-    setEditingFolder(null);
-  };
-
-  const handleRequestDeleteFolder = (folder: FolderType, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setConfirmState({
-      isOpen: true,
-      title: 'Delete Folder?',
-      message: `Are you sure you want to delete "${folder.name}"? Notes inside will remain safe and be moved to uncategorized.`,
-      confirmLabel: 'Yes, Delete',
-      cancelLabel: 'Keep Folder',
-      variant: 'danger',
-      onConfirm: () => {
-        setFolders(folders.filter((f) => f.id !== folder.id));
-        if (currentNav === folder.id) {
-          setCurrentNav('all');
-        }
-        setConfirmState((prev) => ({ ...prev, isOpen: false }));
-        showToast(`Folder "${folder.name}" deleted! 📁`);
-      },
+    const unsubNotes = repository.subscribeNotes((updatedNotes, pendingWrites) => {
+      setNotes(updatedNotes);
+      setHasPendingWrites(pendingWrites);
     });
+
+    const unsubFolders = repository.subscribeFolders((updatedFolders) => {
+      setFolders(updatedFolders);
+    });
+
+    const unsubTags = repository.subscribeTags((updatedTags) => {
+      setTags(updatedTags);
+    });
+
+    const unsubTemplates = repository.subscribeTemplates((updatedTemplates) => {
+      setCustomTemplates(updatedTemplates);
+    });
+
+    // Check if migration is needed for newly signed in user
+    if (user && repository.hasLegacyData()) {
+      setIsMigrationModalOpen(true);
+    }
+
+    return () => {
+      unsubNotes();
+      unsubFolders();
+      unsubTags();
+      unsubTemplates();
+    };
+  }, [repository, user]);
+
+  // Animate cards on filter/search change
+  useEffect(() => {
+    if (cardsContainerRef.current) {
+      animateCardsStagger(cardsContainerRef.current, profile?.preferences?.reducedMotion);
+    }
+  }, [currentNav, searchQuery, noteTimeFilter, profile?.preferences?.reducedMotion]);
+
+  // Compute sync status
+  const syncStatus: SyncStatus = useMemo(() => {
+    if (!isOnline) return 'offline';
+    if (!user || isGuest) return 'local';
+    if (hasPendingWrites) return 'syncing';
+    return 'synced';
+  }, [isOnline, user, isGuest, hasPendingWrites]);
+
+  // Counts
+  const activeNotesCount = notes.filter((n) => (n.state || (n.isTrashed ? 'trashed' : n.isArchived ? 'archived' : 'active')) === 'active').length;
+  const archiveNotesCount = notes.filter((n) => (n.state || (n.isArchived ? 'archived' : 'active')) === 'archived').length;
+  const trashNotesCount = notes.filter((n) => (n.state || (n.isTrashed ? 'trashed' : 'active')) === 'trashed').length;
+
+  const getFolderNoteCount = (folderId: string) => {
+    return notes.filter((n) => n.folderId === folderId && (n.state || 'active') === 'active' && !n.isTrashed && !n.isArchived).length;
+  };
+
+  const getTagNoteCount = (tagId: string) => {
+    return notes.filter((n) => n.tagIds?.includes(tagId) && (n.state || 'active') === 'active' && !n.isTrashed && !n.isArchived).length;
   };
 
   // Note CRUD
@@ -171,104 +205,160 @@ export default function App() {
     setIsDetailModalOpen(true);
   };
 
-  const handleSaveNote = (noteData: {
+  const handleSaveNote = async (noteData: {
     title: string;
     content: string;
     folderId: string;
     color: ColorId;
-    tags: string[];
+    tagIds: string[];
   }) => {
-    const now = new Date();
-    const formattedDate = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
-    const formattedTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + 
-      ', ' + now.toLocaleDateString('en-US', { weekday: 'long' });
+    try {
+      await repository.saveNote({
+        id: editingNote?.id,
+        ...noteData,
+        state: editingNote?.state || 'active',
+        isPinned: editingNote?.isPinned ?? false,
+      }, true);
 
-    if (editingNote) {
-      setNotes(notes.map((n) => n.id === editingNote.id ? {
-        ...n,
-        title: noteData.title,
-        content: noteData.content,
-        folderId: noteData.folderId,
-        color: noteData.color,
-        tags: noteData.tags,
-        date: formattedDate,
-        time: formattedTime,
-      } : n));
-      showToast('Note updated! ✏️');
-    } else {
-      const newNote: Note = {
-        id: 'n_' + Date.now(),
-        folderId: noteData.folderId || (folders[0] ? folders[0].id : ''),
-        title: noteData.title,
-        content: noteData.content,
-        color: noteData.color,
-        isPinned: false,
-        isArchived: false,
-        isTrashed: false,
-        tags: noteData.tags,
-        date: formattedDate,
-        time: formattedTime,
-        createdAt: now.toISOString(),
-      };
-      setNotes([newNote, ...notes]);
-      showToast('New cartoon note created! 🌟');
+      showToast(editingNote ? 'Nota atualizada! ✏️' : 'Nova nota salva na nuvem! 🌟');
+      setIsNoteModalOpen(false);
+      setEditingNote(null);
+    } catch (e) {
+      showToast('Erro ao salvar nota.', 'error');
     }
-
-    setIsNoteModalOpen(false);
-    setEditingNote(null);
   };
 
-  const handleTogglePinNote = (id: string, e: React.MouseEvent) => {
+  const handleTogglePinNote = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setNotes(notes.map((n) => {
-      if (n.id === id) {
-        const nextPinned = !n.isPinned;
-        showToast(nextPinned ? 'Note pinned to top! 📌' : 'Note unpinned! 📌');
-        return { ...n, isPinned: nextPinned };
-      }
-      return n;
-    }));
+    const note = notes.find((n) => n.id === id);
+    if (!note) return;
+    const nextPinned = !note.isPinned;
+    await repository.saveNote({ id, isPinned: nextPinned });
+    showToast(nextPinned ? t.common.pin + '! 📌' : t.common.unpin + '! 📌');
   };
 
-  const handleToggleArchiveNote = (id: string, e: React.MouseEvent) => {
+  const handleToggleArchiveNote = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setNotes(notes.map((n) => {
-      if (n.id === id) {
-        const nextArchived = !n.isArchived;
-        showToast(nextArchived ? 'Note moved to Archive 📦' : 'Note restored from Archive ✨');
-        return { ...n, isArchived: nextArchived };
-      }
-      return n;
-    }));
+    const note = notes.find((n) => n.id === id);
+    if (!note) return;
+    const nextState = note.state === 'archived' ? 'active' : 'archived';
+    await repository.saveNote({ id, state: nextState, isArchived: nextState === 'archived' });
+    showToast(nextState === 'archived' ? 'Nota movida para o Arquivo 📦' : 'Nota desarquivada ✨');
   };
 
-  const handleMoveToTrash = (id: string, e: React.MouseEvent) => {
+  const handleMoveToTrash = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setNotes(notes.map((n) => (n.id === id ? { ...n, isTrashed: true } : n)));
-    showToast('Note moved to Trash 🗑️');
+    await repository.deleteNote(id, false);
+    showToast('Nota movida para a Lixeira 🗑️');
   };
 
-  const handleRestoreFromTrash = (id: string, e: React.MouseEvent) => {
+  const handleRestoreFromTrash = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setNotes(notes.map((n) => (n.id === id ? { ...n, isTrashed: false } : n)));
-    showToast('Note restored from Trash ♻️');
+    await repository.saveNote({ id, state: 'active', isTrashed: false });
+    showToast('Nota restaurada da Lixeira ♻️');
   };
 
   const handlePermanentDelete = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setConfirmState({
       isOpen: true,
-      title: 'Permanently Delete Note?',
-      message: 'This note will be permanently removed from your device. This cartoon action cannot be undone.',
-      confirmLabel: 'Delete Forever',
-      cancelLabel: 'Cancel',
+      title: t.common.deletePermanent + '?',
+      message: 'Esta nota será excluída permanentemente. Esta ação cartoon não pode ser desfeita.',
+      confirmLabel: t.common.deletePermanent,
+      cancelLabel: t.common.cancel,
       variant: 'danger',
-      onConfirm: () => {
-        setNotes(notes.filter((n) => n.id !== id));
+      onConfirm: async () => {
+        await repository.deleteNote(id, true);
         setConfirmState((prev) => ({ ...prev, isOpen: false }));
-        showToast('Note permanently deleted! ❌');
+        showToast('Nota excluída permanentemente! ❌');
       },
     });
+  };
+
+  // Folder CRUD
+  const handleSaveFolder = async (folderData: { name: string; color: ColorId }) => {
+    await repository.saveFolder({
+      id: editingFolder?.id,
+      name: folderData.name,
+      color: folderData.color,
+    });
+    showToast('Pasta salva com sucesso! 📁');
+    setIsFolderModalOpen(false);
+    setEditingFolder(null);
+  };
+
+  const handleRequestDeleteFolder = (folder: FolderType, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setConfirmState({
+      isOpen: true,
+      title: 'Excluir Pasta?',
+      message: `Tem certeza que deseja excluir "${folder.name}"? As notas dentro dela serão mantidas.`,
+      confirmLabel: 'Sim, Excluir',
+      cancelLabel: 'Cancelar',
+      variant: 'danger',
+      onConfirm: async () => {
+        await repository.deleteFolder(folder.id);
+        if (currentNav === folder.id) setCurrentNav('all');
+        setConfirmState((prev) => ({ ...prev, isOpen: false }));
+        showToast(`Pasta "${folder.name}" excluída! 📁`);
+      },
+    });
+  };
+
+  // Tags CRUD
+  const handleSaveTag = async (tagData: { name: string; color: ColorId }) => {
+    await repository.saveTag(tagData);
+    showToast('Nova etiqueta criada! 🏷️');
+  };
+
+  const handleDeleteTag = async (tagId: string) => {
+    await repository.deleteTag(tagId);
+    showToast('Tag removida! 🏷️');
+  };
+
+  // History Snapshots
+  const handleOpenHistory = async (note: Note) => {
+    setHistoryNote(note);
+    const versions = await repository.getNoteVersions(note.id);
+    setNoteVersions(versions);
+    setIsHistoryModalOpen(true);
+  };
+
+  const handleRestoreVersion = async (versionSnapshot: NoteVersion) => {
+    if (historyNote) {
+      await repository.restoreNoteVersion(historyNote.id, versionSnapshot);
+      showToast(t.history.restoredSuccess);
+      setIsHistoryModalOpen(false);
+    }
+  };
+
+  // Template handling
+  const handleSaveAsTemplate = async (name: string, content: string) => {
+    await repository.saveTemplate({ name, content });
+    showToast(t.templates.createdSuccess);
+  };
+
+  const handleSelectTemplate = (template: Template) => {
+    setEditingNote(null);
+    setDefaultFolderForNewNote('');
+    setIsNoteModalOpen(true);
+    // NoteEditorModal will open with template content
+    setTimeout(() => {
+      // Trigger new note with template preset
+      handleSaveNote({
+        title: template.name,
+        content: template.content,
+        folderId: folders[0]?.id || '',
+        color: 'yellow',
+        tagIds: [],
+      });
+    }, 50);
+  };
+
+  // Migration
+  const handleConfirmMigration = async () => {
+    const res = await repository.migrateLegacyData(t.conflict.conflictPrefix);
+    showToast(`${res.importedNotes} notas e ${res.importedFolders} pastas migradas para a nuvem! 🚀`);
   };
 
   // Time filter check
@@ -281,71 +371,51 @@ export default function App() {
     const diffMs = now.getTime() - date.getTime();
     const diffHours = diffMs / (1000 * 60 * 60);
 
-    if (filter === 'Todays') {
-      return diffHours <= 24 && date.getDate() === now.getDate();
-    }
-    if (filter === 'This Week') {
-      return diffHours <= 24 * 7;
-    }
-    if (filter === 'This Month') {
-      return diffHours <= 24 * 31;
-    }
+    if (filter === 'Todays') return diffHours <= 24 && date.getDate() === now.getDate();
+    if (filter === 'This Week') return diffHours <= 24 * 7;
+    if (filter === 'This Month') return diffHours <= 24 * 31;
     return true;
   };
 
   // Filtered Notes
   const filteredNotes = useMemo(() => {
     return notes.filter((note) => {
-      // Search filter
-      const matchesSearch = 
-        note.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        note.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (note.tags && note.tags.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase())));
+      const q = searchQuery.toLowerCase().trim();
+      const titleMatch = note.title.toLowerCase().includes(q);
+      const contentMatch = note.content.toLowerCase().includes(q);
+      const tagMatch = tags.some((t) => note.tagIds?.includes(t.id) && t.name.toLowerCase().includes(q));
 
-      if (!matchesSearch) return false;
-
-      // Nav View Filter
-      if (currentNav === 'trash') {
-        return note.isTrashed;
+      if (q && !titleMatch && !contentMatch && !tagMatch) {
+        return false;
       }
 
-      if (note.isTrashed) return false;
+      const noteState = note.state || (note.isTrashed ? 'trashed' : note.isArchived ? 'archived' : 'active');
 
-      if (currentNav === 'archive') {
-        return note.isArchived;
-      }
+      if (currentNav === 'trash') return noteState === 'trashed';
+      if (noteState === 'trashed') return false;
 
-      if (note.isArchived) return false;
+      if (currentNav === 'archive') return noteState === 'archived';
+      if (noteState === 'archived') return false;
 
       if (currentNav === 'all' || currentNav === 'calendar') {
         return isWithinTimeFilter(note.createdAt, noteTimeFilter);
       }
 
-      // Specific folder filter
-      return note.folderId === currentNav && isWithinTimeFilter(note.createdAt, noteTimeFilter);
-    });
-  }, [notes, searchQuery, currentNav, noteTimeFilter]);
+      // Check if currentNav matches folder or tag
+      const isMatchingFolder = note.folderId === currentNav;
+      const isMatchingTag = note.tagIds?.includes(currentNav);
 
-  // Pinned and unpinned
+      return (isMatchingFolder || isMatchingTag) && isWithinTimeFilter(note.createdAt, noteTimeFilter);
+    });
+  }, [notes, searchQuery, currentNav, noteTimeFilter, tags]);
+
   const pinnedNotes = useMemo(() => filteredNotes.filter((n) => n.isPinned), [filteredNotes]);
   const unpinnedNotes = useMemo(() => filteredNotes.filter((n) => !n.isPinned), [filteredNotes]);
 
-  // Filtered Folders for Recent Folders section
   const filteredFolders = useMemo(() => {
     if (folderTimeFilter === 'All') return folders;
     return folders.filter((f) => isWithinTimeFilter(f.createdAt, folderTimeFilter));
   }, [folders, folderTimeFilter]);
-
-  const handleTogglePro = () => {
-    const nextPro = !isProUnlocked;
-    setIsProUnlocked(nextPro);
-    showToast(nextPro ? '🎉 Notes Pro Unlocked! Enjoy all perks!' : 'Pro status reset.');
-  };
-
-  const handleImportBackup = (importedNotes: Note[], importedFolders: FolderType[]) => {
-    setNotes(importedNotes);
-    setFolders(importedFolders);
-  };
 
   return (
     <div className="min-h-screen bg-[#F4F0EA] text-black font-sans flex flex-col md:flex-row antialiased selection:bg-yellow-300">
@@ -369,60 +439,70 @@ export default function App() {
         currentNav={currentNav}
         setCurrentNav={setCurrentNav}
         folders={folders}
+        tags={tags}
         notesCount={{
           active: activeNotesCount,
           archive: archiveNotesCount,
           trash: trashNotesCount,
         }}
         getFolderNoteCount={getFolderNoteCount}
+        getTagNoteCount={getTagNoteCount}
         onOpenAddModal={(type) => {
-          if (type === 'folder') handleOpenAddFolder();
-          else handleOpenCreateNote();
+          if (type === 'folder') {
+            setEditingFolder(null);
+            setIsFolderModalOpen(true);
+          } else {
+            handleOpenCreateNote();
+          }
         }}
         onRequestDeleteFolder={handleRequestDeleteFolder}
+        onOpenTagsModal={() => setIsTagsModalOpen(true)}
+        onOpenTemplatesModal={() => setIsTemplatesModalOpen(true)}
+        onOpenSettingsModal={() => setIsSettingsModalOpen(true)}
         onOpenProModal={() => setIsProModalOpen(true)}
         onOpenExportModal={() => setIsExportModalOpen(true)}
-        isProUnlocked={isProUnlocked}
+        isProUnlocked={true}
       />
 
       {/* MAIN CONTENT AREA */}
       <main className="flex-1 p-4 md:p-8 overflow-y-auto">
-        {/* HEADER */}
         <Header
           currentNav={currentNav}
           folders={folders}
+          tags={tags}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
+          syncStatus={syncStatus}
           onOpenAddModal={() => handleOpenCreateNote()}
-          onOpenProModal={() => setIsProModalOpen(true)}
-          isProUnlocked={isProUnlocked}
+          onOpenAuth={() => setIsAuthModalOpen(true)}
+          onOpenSettings={() => setIsSettingsModalOpen(true)}
+          isProUnlocked={true}
         />
 
-        {/* CALENDAR VIEW MODE */}
+        {/* CALENDAR VIEW */}
         {currentNav === 'calendar' ? (
           <CalendarView
             notes={notes}
             folders={folders}
+            tags={tags}
             onPin={handleTogglePinNote}
             onArchive={handleToggleArchiveNote}
             onDelete={handleMoveToTrash}
             onEdit={handleOpenEditNote}
             onView={handleOpenViewNote}
-            onAddNewForDate={(dateStr) => {
-              handleOpenCreateNote();
-            }}
+            onOpenHistory={handleOpenHistory}
+            onAddNewForDate={() => handleOpenCreateNote()}
           />
         ) : (
           <>
-            {/* SECTION 1: RECENT FOLDERS (Visible on 'all' view when no search query) */}
+            {/* SECTION 1: RECENT FOLDERS */}
             {currentNav === 'all' && !searchQuery && (
               <section className="mb-10">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-2">
                   <h3 className="text-2xl font-black uppercase tracking-tight flex items-center space-x-2">
-                    <span>Recent Folders</span>
+                    <span>{t.common.folders}</span>
                   </h3>
 
-                  {/* Time Filter Tabs */}
                   <div className="flex bg-white border-3 border-black p-1 rounded-2xl shadow-[3px_3px_0px_0px_#000] self-start sm:self-auto">
                     {(['All', 'Todays', 'This Week', 'This Month'] as TimeFilter[]).map((tab) => (
                       <button
@@ -434,13 +514,12 @@ export default function App() {
                             : 'text-black hover:bg-gray-100'
                         }`}
                       >
-                        {tab}
+                        {tab === 'All' ? t.common.all : tab === 'Todays' ? t.common.todays : tab === 'This Week' ? t.common.thisWeek : t.common.thisMonth}
                       </button>
                     ))}
                   </div>
                 </div>
 
-                {/* FOLDERS GRID */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                   {filteredFolders.map((folder) => {
                     const count = getFolderNoteCount(folder.id);
@@ -462,7 +541,7 @@ export default function App() {
                             type="button"
                             onClick={(e) => handleRequestDeleteFolder(folder, e)}
                             className="p-1.5 rounded-xl border-2 border-black bg-white hover:bg-rose-200 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
-                            title="Delete Folder"
+                            title={t.common.delete}
                           >
                             <Trash2 className="w-3.5 h-3.5 stroke-[2.5]" />
                           </button>
@@ -473,22 +552,24 @@ export default function App() {
                             {folder.name}
                           </h4>
                           <p className="text-xs font-black text-black/70 uppercase">
-                            {count} {count === 1 ? 'Note' : 'Notes'}
+                            {count} {t.common.allNotes.toLowerCase()}
                           </p>
                         </div>
                       </div>
                     );
                   })}
 
-                  {/* NEW FOLDER BUTTON CARD */}
                   <button
-                    onClick={handleOpenAddFolder}
+                    onClick={() => {
+                      setEditingFolder(null);
+                      setIsFolderModalOpen(true);
+                    }}
                     className="p-5 rounded-3xl border-4 border-dashed border-black bg-white/70 hover:bg-white shadow-[4px_4px_0px_0px_#000] hover:-translate-y-1 transition-all flex flex-col items-center justify-center min-h-[140px] group cursor-pointer"
                   >
                     <div className="w-11 h-11 bg-yellow-300 border-3 border-black rounded-2xl flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
                       <FolderPlus className="w-5 h-5 text-black stroke-[2.5]" />
                     </div>
-                    <span className="font-black text-sm uppercase">New Folder</span>
+                    <span className="font-black text-sm uppercase">{t.common.newFolder}</span>
                   </button>
                 </div>
               </section>
@@ -499,14 +580,13 @@ export default function App() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-5 gap-3">
                 <div className="flex items-center space-x-2">
                   <h3 className="text-2xl font-black uppercase tracking-tight">
-                    {currentNav === 'trash' ? 'Trash Notes' : currentNav === 'archive' ? 'Archived Notes' : 'My Notes'}
+                    {currentNav === 'trash' ? t.common.trash : currentNav === 'archive' ? t.common.archive : t.common.allNotes}
                   </h3>
                   <span className="text-xs font-black bg-black text-white px-2 py-0.5 rounded-md">
                     {filteredNotes.length}
                   </span>
                 </div>
 
-                {/* Filter Tabs */}
                 {currentNav !== 'trash' && currentNav !== 'archive' && (
                   <div className="flex items-center space-x-2">
                     <div className="flex bg-white border-3 border-black p-1 rounded-2xl shadow-[3px_3px_0px_0px_#000]">
@@ -520,7 +600,7 @@ export default function App() {
                               : 'text-black hover:bg-gray-100'
                           }`}
                         >
-                          {tab}
+                          {tab === 'All' ? t.common.all : tab === 'Todays' ? t.common.todays : tab === 'This Week' ? t.common.thisWeek : t.common.thisMonth}
                         </button>
                       ))}
                     </div>
@@ -535,16 +615,10 @@ export default function App() {
                     <FileText className="w-10 h-10 stroke-[2.5]" />
                   </div>
                   <h4 className="text-2xl font-black uppercase mb-2">
-                    {searchQuery ? 'No Matching Notes!' : currentNav === 'trash' ? 'Trash is Empty!' : currentNav === 'archive' ? 'No Archived Notes' : 'Your Notebook is Empty!'}
+                    {currentNav === 'trash' ? t.emptyState.trashEmpty : currentNav === 'archive' ? t.emptyState.archiveEmpty : t.emptyState.noNotes}
                   </h4>
                   <p className="font-bold text-gray-500 max-w-md mx-auto mb-6 text-sm">
-                    {searchQuery 
-                      ? `No results matching "${searchQuery}". Try a different keyword or reset search.`
-                      : currentNav === 'trash'
-                      ? 'Deleted notes will appear here. You can restore them or purge them anytime.'
-                      : currentNav === 'archive'
-                      ? 'Notes you archive to keep your desk tidy will be safely stored here.'
-                      : "Start typing your brilliant thoughts, exam summaries, or doodles!"}
+                    {t.emptyState.noNotesDesc}
                   </p>
 
                   {currentNav !== 'trash' && (
@@ -555,7 +629,7 @@ export default function App() {
                       onClick={() => handleOpenCreateNote()}
                       icon={<Plus className="w-4 h-4 stroke-[3]" />}
                     >
-                      Create First Note ✏️
+                      {t.emptyState.createFirst}
                     </CustomButton>
                   )}
                 </div>
@@ -569,20 +643,22 @@ export default function App() {
                       <Pin className="w-3.5 h-3.5 fill-black stroke-[2.5]" />
                     </div>
                     <span className="text-xs font-black uppercase tracking-wider text-black">
-                      Pinned Notes ({pinnedNotes.length})
+                      {t.common.pinned} ({pinnedNotes.length})
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+                  <div ref={cardsContainerRef} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
                     {pinnedNotes.map((note) => (
                       <NoteCard
                         key={note.id}
                         note={note}
                         folderName={folders.find((f) => f.id === note.folderId)?.name}
+                        allTags={tags}
                         onPin={handleTogglePinNote}
                         onArchive={handleToggleArchiveNote}
                         onDelete={handleMoveToTrash}
                         onEdit={handleOpenEditNote}
                         onView={handleOpenViewNote}
+                        onOpenHistory={handleOpenHistory}
                         bgColor={getBgColorClass(note.color)}
                       />
                     ))}
@@ -590,20 +666,19 @@ export default function App() {
                 </div>
               )}
 
-              {/* OTHER / ALL NOTES GRID */}
+              {/* OTHER NOTES GRID */}
               {(unpinnedNotes.length > 0 || currentNav === 'trash' || currentNav === 'archive') && (
                 <div>
                   {pinnedNotes.length > 0 && unpinnedNotes.length > 0 && (
                     <div className="flex items-center space-x-2 mb-3.5">
                       <FileText className="w-4 h-4 stroke-[2.5]" />
                       <span className="text-xs font-black uppercase tracking-wider text-black">
-                        Other Notes ({unpinnedNotes.length})
+                        {t.common.otherNotes} ({unpinnedNotes.length})
                       </span>
                     </div>
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-                    {/* NEW NOTE DASHED CARD */}
                     {currentNav !== 'trash' && currentNav !== 'archive' && (
                       <button
                         onClick={() => handleOpenCreateNote()}
@@ -612,7 +687,7 @@ export default function App() {
                         <div className="w-12 h-12 bg-[#FF91A4] border-3 border-black rounded-2xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform shadow-[2px_2px_0px_0px_#000]">
                           <Plus className="w-6 h-6 text-black stroke-[3]" />
                         </div>
-                        <span className="font-black text-base uppercase">New Note</span>
+                        <span className="font-black text-base uppercase">{t.common.addNote}</span>
                         <span className="text-xs font-bold text-gray-500 mt-1">
                           Click to create cartoon note
                         </span>
@@ -624,6 +699,7 @@ export default function App() {
                         key={note.id}
                         note={note}
                         folderName={folders.find((f) => f.id === note.folderId)?.name}
+                        allTags={tags}
                         onPin={handleTogglePinNote}
                         onArchive={handleToggleArchiveNote}
                         onDelete={handleMoveToTrash}
@@ -631,6 +707,7 @@ export default function App() {
                         onPermanentDelete={handlePermanentDelete}
                         onEdit={handleOpenEditNote}
                         onView={handleOpenViewNote}
+                        onOpenHistory={handleOpenHistory}
                         bgColor={getBgColorClass(note.color)}
                         isTrashView={currentNav === 'trash'}
                       />
@@ -652,8 +729,18 @@ export default function App() {
         }}
         onSave={handleSaveNote}
         folders={folders}
+        tags={tags}
         initialNote={editingNote}
         defaultFolderId={defaultFolderForNewNote}
+        onOpenHistory={() => {
+          if (editingNote) {
+            setIsNoteModalOpen(false);
+            handleOpenHistory(editingNote);
+          }
+        }}
+        onSaveAsTemplate={handleSaveAsTemplate}
+        onOpenTemplates={() => setIsTemplatesModalOpen(true)}
+        reducedMotion={profile?.preferences?.reducedMotion}
       />
 
       {/* CREATE / EDIT FOLDER MODAL */}
@@ -671,6 +758,7 @@ export default function App() {
       <NoteDetailModal
         note={viewingNote}
         folder={folders.find((f) => f.id === viewingNote?.folderId)}
+        allTags={tags}
         isOpen={isDetailModalOpen}
         onClose={() => {
           setIsDetailModalOpen(false);
@@ -683,6 +771,61 @@ export default function App() {
         onPin={handleTogglePinNote}
         onArchive={handleToggleArchiveNote}
         onDelete={handleMoveToTrash}
+        onOpenHistory={handleOpenHistory}
+      />
+
+      {/* AUTH MODAL */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+      />
+
+      {/* MIGRATION MODAL */}
+      <MigrationModal
+        isOpen={isMigrationModalOpen}
+        onClose={() => setIsMigrationModalOpen(false)}
+        onMigrate={handleConfirmMigration}
+        reducedMotion={profile?.preferences?.reducedMotion}
+      />
+
+      {/* TAGS MODAL */}
+      <TagsModal
+        isOpen={isTagsModalOpen}
+        onClose={() => setIsTagsModalOpen(false)}
+        tags={tags}
+        onSaveTag={handleSaveTag}
+        onDeleteTag={handleDeleteTag}
+        reducedMotion={profile?.preferences?.reducedMotion}
+      />
+
+      {/* TEMPLATES MODAL */}
+      <TemplatesModal
+        isOpen={isTemplatesModalOpen}
+        onClose={() => setIsTemplatesModalOpen(false)}
+        customTemplates={customTemplates}
+        onSelectTemplate={handleSelectTemplate}
+        reducedMotion={profile?.preferences?.reducedMotion}
+      />
+
+      {/* VERSION HISTORY MODAL */}
+      <VersionHistoryModal
+        isOpen={isHistoryModalOpen}
+        onClose={() => {
+          setIsHistoryModalOpen(false);
+          setHistoryNote(null);
+        }}
+        noteTitle={historyNote?.title || ''}
+        versions={noteVersions}
+        onRestoreVersion={handleRestoreVersion}
+        reducedMotion={profile?.preferences?.reducedMotion}
+      />
+
+      {/* SETTINGS MODAL */}
+      <SettingsModal
+        isOpen={isSettingsModalOpen}
+        onClose={() => setIsSettingsModalOpen(false)}
+        onOpenAuth={() => setIsAuthModalOpen(true)}
+        reducedMotion={profile?.preferences?.reducedMotion}
       />
 
       {/* BACKUP & EXPORT MODAL */}
@@ -691,7 +834,15 @@ export default function App() {
         onClose={() => setIsExportModalOpen(false)}
         notes={notes}
         folders={folders}
-        onImportData={handleImportBackup}
+        onImportData={async (importedNotes, importedFolders) => {
+          for (const f of importedFolders) {
+            await repository.saveFolder(f);
+          }
+          for (const n of importedNotes) {
+            await repository.saveNote(n);
+          }
+          showToast('Backup importado com sucesso! 🎉');
+        }}
         onShowToast={showToast}
       />
 
@@ -699,9 +850,19 @@ export default function App() {
       <ProModal
         isOpen={isProModalOpen}
         onClose={() => setIsProModalOpen(false)}
-        isProUnlocked={isProUnlocked}
-        onTogglePro={handleTogglePro}
+        isProUnlocked={true}
+        onTogglePro={() => showToast('🎉 Pro Perks ativados!')}
       />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <I18nProvider>
+        <NotesPlusWorkspace />
+      </I18nProvider>
+    </AuthProvider>
   );
 }

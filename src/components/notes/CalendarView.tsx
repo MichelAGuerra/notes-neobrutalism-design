@@ -1,43 +1,55 @@
 import React, { useState, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Plus, FileText } from 'lucide-react';
-import { Note, Folder } from '../../types';
+import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Plus } from 'lucide-react';
+import { Note, Folder, Tag } from '../../types';
 import { getBgColorClass } from '../../constants/theme';
+import { useI18n } from '../../contexts/I18nContext';
 import { NoteCard } from './NoteCard';
 import { CustomButton } from '../common/CustomButton';
 
 export interface CalendarViewProps {
   notes: Note[];
   folders: Folder[];
+  tags?: Tag[];
   onPin: (id: string, e: React.MouseEvent) => void;
   onArchive: (id: string, e: React.MouseEvent) => void;
   onDelete: (id: string, e: React.MouseEvent) => void;
   onEdit: (note: Note) => void;
   onView: (note: Note) => void;
+  onOpenHistory?: (note: Note) => void;
   onAddNewForDate: (dateStr: string) => void;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
   notes,
   folders,
+  tags = [],
   onPin,
   onArchive,
   onDelete,
   onEdit,
   onView,
+  onOpenHistory,
   onAddNewForDate,
 }) => {
+  const { lang, t } = useI18n();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDayDate, setSelectedDayDate] = useState<string | null>(null);
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
 
-  const monthNames = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December'
-  ];
+  const locale = lang === 'pt-BR' ? 'pt-BR' : lang === 'es' ? 'es-ES' : 'en-US';
 
-  const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const monthName = new Intl.DateTimeFormat(locale, { month: 'long' }).format(currentDate);
+
+  const daysOfWeek = useMemo(() => {
+    const baseDate = new Date(2026, 9, 18); // Sunday
+    return Array.from({ length: 7 }).map((_, i) => {
+      const d = new Date(baseDate);
+      d.setDate(baseDate.getDate() + i);
+      return new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(d);
+    });
+  }, [locale]);
 
   // Calculate calendar days
   const calendarDays = useMemo(() => {
@@ -78,13 +90,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     return days;
   }, [year, month]);
 
-  // Map notes to YYYY-MM-DD or DD/MM/YYYY
+  // Map notes to YYYY-MM-DD
   const notesByDateMap = useMemo(() => {
     const map = new Map<string, Note[]>();
     notes.forEach((note) => {
-      if (note.isTrashed || note.isArchived) return;
+      if (note.state === 'trashed' || note.state === 'archived' || note.isTrashed || note.isArchived) return;
 
-      // Check note.createdAt or parse note.date
       let noteDateKey = '';
       if (note.createdAt) {
         const d = new Date(note.createdAt);
@@ -93,7 +104,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         }
       }
       if (!noteDateKey && note.date) {
-        // e.g. 12/12/2025
         const parts = note.date.split('/');
         if (parts.length === 3) {
           noteDateKey = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
@@ -126,7 +136,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setSelectedDayDate(todayKey);
   };
 
-  // Notes for selected day
   const selectedDayNotes = useMemo(() => {
     if (!selectedDayDate) return [];
     return notesByDateMap.get(selectedDayDate) || [];
@@ -142,11 +151,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <CalendarIcon className="w-6 h-6 text-black stroke-[2.5]" />
             </div>
             <div>
-              <h3 className="text-2xl md:text-3xl font-black uppercase tracking-tight leading-none">
-                {monthNames[month]} {year}
+              <h3 className="text-2xl md:text-3xl font-black uppercase tracking-tight leading-none capitalize">
+                {monthName} {year}
               </h3>
               <p className="text-xs font-bold text-gray-500 mt-1">
-                Click any day to inspect or log notes
+                {t.common.calendarView} · {notes.filter(n => n.state === 'active').length} {t.common.allNotes.toLowerCase()}
               </p>
             </div>
           </div>
@@ -158,13 +167,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               size="sm"
               onClick={handleToday}
             >
-              Today
+              {t.common.todays}
             </CustomButton>
 
             <button
               onClick={handlePrevMonth}
               className="p-2 bg-white hover:bg-yellow-200 border-3 border-black rounded-xl shadow-[2px_2px_0px_0px_#000] active:scale-95 transition-all cursor-pointer"
-              title="Previous Month"
+              title="Mês Anterior"
             >
               <ChevronLeft className="w-5 h-5 stroke-[3]" />
             </button>
@@ -172,7 +181,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <button
               onClick={handleNextMonth}
               className="p-2 bg-white hover:bg-yellow-200 border-3 border-black rounded-xl shadow-[2px_2px_0px_0px_#000] active:scale-95 transition-all cursor-pointer"
-              title="Next Month"
+              title="Próximo Mês"
             >
               <ChevronRight className="w-5 h-5 stroke-[3]" />
             </button>
@@ -181,10 +190,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
         {/* DAYS OF WEEK */}
         <div className="grid grid-cols-7 gap-2 mb-2">
-          {daysOfWeek.map((day) => (
+          {daysOfWeek.map((day, i) => (
             <div
-              key={day}
-              className="text-center font-black text-xs uppercase py-2 bg-gray-100 border-2 border-black rounded-xl shadow-[2px_2px_0px_0px_#000]"
+              key={i}
+              className="text-center font-black text-xs uppercase py-2 bg-gray-100 border-2 border-black rounded-xl shadow-[2px_2px_0px_0px_#000] capitalize"
             >
               {day}
             </div>
@@ -228,7 +237,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   )}
                 </div>
 
-                {/* NOTE DOTS / CHIPS */}
+                {/* NOTE DOTS */}
                 <div className="flex flex-wrap gap-1 mt-1">
                   {dayNotes.slice(0, 3).map((n) => (
                     <span
@@ -255,10 +264,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 pb-4 border-b-3 border-black">
             <div>
               <span className="text-xs font-black uppercase text-gray-500 tracking-wider">
-                Selected Date
+                {t.common.calendarView}
               </span>
-              <h4 className="text-2xl font-black uppercase tracking-tight">
-                {new Date(selectedDayDate + 'T00:00:00').toLocaleDateString('en-US', {
+              <h4 className="text-2xl font-black uppercase tracking-tight capitalize">
+                {new Date(selectedDayDate + 'T00:00:00').toLocaleDateString(locale, {
                   weekday: 'long',
                   month: 'long',
                   day: 'numeric',
@@ -274,14 +283,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               onClick={() => onAddNewForDate(selectedDayDate)}
               icon={<Plus className="w-4 h-4 stroke-[3]" />}
             >
-              Add Note for this Date
+              {t.common.addNote}
             </CustomButton>
           </div>
 
           {selectedDayNotes.length === 0 ? (
             <div className="text-center py-8">
               <p className="font-bold text-gray-500 mb-3">
-                No notes scheduled or logged for this specific day yet.
+                {t.emptyState.noNotesDesc}
               </p>
               <CustomButton
                 type="button"
@@ -289,7 +298,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 size="sm"
                 onClick={() => onAddNewForDate(selectedDayDate)}
               >
-                Log note here ✍️
+                {t.emptyState.createFirst}
               </CustomButton>
             </div>
           ) : (
@@ -299,11 +308,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   key={note.id}
                   note={note}
                   folderName={folders.find((f) => f.id === note.folderId)?.name}
+                  allTags={tags}
                   onPin={onPin}
                   onArchive={onArchive}
                   onDelete={onDelete}
                   onEdit={onEdit}
                   onView={onView}
+                  onOpenHistory={onOpenHistory}
                   bgColor={getBgColorClass(note.color)}
                 />
               ))}

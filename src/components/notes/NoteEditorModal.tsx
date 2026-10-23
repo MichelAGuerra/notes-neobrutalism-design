@@ -1,11 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { X, Check, Tag, Sparkles, Folder as FolderIcon } from 'lucide-react';
-import { Note, Folder, ColorId } from '../../types';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, Check, Tag as TagIcon, Sparkles, Folder as FolderIcon, History, BookmarkPlus, BookOpen } from 'lucide-react';
+import { Note, Folder, Tag, ColorId, Template } from '../../types';
 import { COLOR_PALETTE } from '../../constants/theme';
+import { useI18n } from '../../contexts/I18nContext';
 import { CustomInput } from '../common/CustomInput';
 import { CustomSelect, SelectOption } from '../common/CustomSelect';
 import { CustomTextarea } from '../common/CustomTextarea';
 import { CustomButton } from '../common/CustomButton';
+import { animateModalEnter } from '../../lib/gsap';
 
 export interface NoteEditorModalProps {
   isOpen: boolean;
@@ -15,11 +17,16 @@ export interface NoteEditorModalProps {
     content: string;
     folderId: string;
     color: ColorId;
-    tags: string[];
+    tagIds: string[];
   }) => void;
   folders: Folder[];
+  tags: Tag[];
   initialNote?: Note | null;
   defaultFolderId?: string;
+  onOpenHistory?: () => void;
+  onSaveAsTemplate?: (name: string, content: string) => Promise<void>;
+  onOpenTemplates?: () => void;
+  reducedMotion?: boolean;
 }
 
 export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
@@ -27,16 +34,28 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   onClose,
   onSave,
   folders,
+  tags,
   initialNote,
   defaultFolderId,
+  onOpenHistory,
+  onSaveAsTemplate,
+  onOpenTemplates,
+  reducedMotion = false,
 }) => {
+  const { t } = useI18n();
+  const modalRef = useRef<HTMLDivElement>(null);
+
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [folderId, setFolderId] = useState('');
   const [color, setColor] = useState<ColorId>('yellow');
-  const [tagInput, setTagInput] = useState('');
-  const [tags, setTags] = useState<string[]>([]);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [titleError, setTitleError] = useState('');
+  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+
+  // 5-minute auto-snapshot timer tracking
+  const autoSnapshotTimer = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     if (initialNote) {
@@ -44,18 +63,43 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
       setContent(initialNote.content);
       setFolderId(initialNote.folderId || '');
       setColor(initialNote.color || 'yellow');
-      setTags(initialNote.tags || []);
+      setSelectedTagIds(initialNote.tagIds || []);
     } else {
       setTitle('');
       setContent('');
       setFolderId(defaultFolderId || (folders[0] ? folders[0].id : ''));
       setColor('yellow');
-      setTags([]);
+      setSelectedTagIds([]);
     }
     setTitleError('');
-  }, [initialNote, defaultFolderId, folders, isOpen]);
+    setIsSavingTemplate(false);
 
-  // Handle ESC key
+    if (isOpen && modalRef.current) {
+      animateModalEnter(modalRef.current, reducedMotion);
+    }
+
+    // Auto-save snapshot every 5 minutes during continuous active editing
+    if (isOpen && initialNote) {
+      autoSnapshotTimer.current = setInterval(() => {
+        if (title.trim()) {
+          onSave({
+            title: title.trim(),
+            content: content.trim(),
+            folderId,
+            color,
+            tagIds: selectedTagIds,
+          });
+        }
+      }, 5 * 60 * 1000);
+    }
+
+    return () => {
+      if (autoSnapshotTimer.current) {
+        clearInterval(autoSnapshotTimer.current);
+      }
+    };
+  }, [initialNote, defaultFolderId, folders, isOpen, reducedMotion]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
@@ -68,22 +112,18 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleAddTag = () => {
-    const trimmed = tagInput.trim().replace(/^#/, '');
-    if (trimmed && !tags.includes(trimmed)) {
-      setTags([...tags, trimmed]);
-      setTagInput('');
+  const toggleTag = (tagId: string) => {
+    if (selectedTagIds.includes(tagId)) {
+      setSelectedTagIds(selectedTagIds.filter((id) => id !== tagId));
+    } else {
+      setSelectedTagIds([...selectedTagIds, tagId]);
     }
-  };
-
-  const handleRemoveTag = (tagToRemove: string) => {
-    setTags(tags.filter((t) => t !== tagToRemove));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      setTitleError('Please enter a note title!');
+      setTitleError('Por favor, informe o título da nota!');
       return;
     }
     onSave({
@@ -91,13 +131,21 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
       content: content.trim(),
       folderId,
       color,
-      tags,
+      tagIds: selectedTagIds,
     });
   };
 
-  // Convert folders into custom options for CustomSelect
+  const handleCreateTemplate = async () => {
+    if (!title.trim() && !templateName.trim()) return;
+    if (onSaveAsTemplate) {
+      await onSaveAsTemplate(templateName.trim() || title.trim(), content);
+      setIsSavingTemplate(false);
+      setTemplateName('');
+    }
+  };
+
   const folderOptions: SelectOption[] = [
-    { value: '', label: 'No Folder', icon: <FolderIcon className="w-4 h-4 text-gray-400" /> },
+    { value: '', label: 'Sem Pasta / No Folder', icon: <FolderIcon className="w-4 h-4 text-gray-400" /> },
     ...folders.map((f) => ({
       value: f.id,
       label: f.name,
@@ -108,41 +156,69 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div 
+        ref={modalRef}
         role="dialog"
         aria-modal="true"
-        className="bg-white border-4 border-black rounded-3xl p-6 md:p-8 w-full max-w-xl shadow-[8px_8px_0px_0px_#000] animate-pop relative my-6"
+        className="bg-white border-4 border-black rounded-3xl p-6 md:p-8 w-full max-w-2xl shadow-[8px_8px_0px_0px_#000] relative my-6 max-h-[92vh] flex flex-col"
       >
         {/* CLOSE BUTTON */}
         <button
           type="button"
           onClick={onClose}
           className="absolute top-4 right-4 bg-rose-400 hover:bg-rose-500 border-2 border-black p-1.5 rounded-xl shadow-[2px_2px_0px_0px_#000] active:translate-y-0.5 cursor-pointer"
-          title="Close modal"
+          title={t.common.cancel}
         >
           <X className="w-5 h-5 stroke-[3]" />
         </button>
 
         {/* MODAL HEADER */}
-        <div className="mb-6 flex items-center space-x-3">
-          <div className="w-10 h-10 bg-[#FFDE59] border-3 border-black rounded-xl flex items-center justify-center shadow-[2px_2px_0px_0px_#000] rotate-[-2deg]">
-            <Sparkles className="w-5 h-5 text-black stroke-[2.5]" />
+        <div className="mb-5 flex items-center justify-between shrink-0 pr-8">
+          <div className="flex items-center space-x-3">
+            <div className="w-10 h-10 bg-[#FFDE59] border-3 border-black rounded-xl flex items-center justify-center shadow-[2px_2px_0px_0px_#000] rotate-[-2deg]">
+              <Sparkles className="w-5 h-5 text-black stroke-[2.5]" />
+            </div>
+            <div>
+              <h3 className="text-2xl font-black uppercase tracking-tight leading-none">
+                {initialNote ? t.common.edit : t.common.addNote}
+              </h3>
+              <span className="text-[10px] font-black uppercase bg-black text-white px-2 py-0.5 rounded-md mt-1 inline-block">
+                {initialNote ? `Versão #${initialNote.version}` : 'Novo Documento'}
+              </span>
+            </div>
           </div>
-          <div>
-            <h3 className="text-2xl font-black uppercase tracking-tight leading-none">
-              {initialNote ? 'Edit Cartoon Note' : 'Create New Note'}
-            </h3>
-            <span className="text-[10px] font-black uppercase bg-black text-white px-2 py-0.5 rounded-md mt-1 inline-block">
-              {initialNote ? 'Updating Existing Record' : 'Fresh Sticky Idea'}
-            </span>
+
+          <div className="flex items-center space-x-2">
+            {onOpenTemplates && !initialNote && (
+              <button
+                type="button"
+                onClick={onOpenTemplates}
+                className="flex items-center space-x-1 px-2.5 py-1.5 bg-yellow-100 hover:bg-yellow-200 border-2 border-black rounded-xl font-black text-xs uppercase shadow-[2px_2px_0px_0px_#000] active:scale-95 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span className="hidden sm:inline">{t.templates.modalTitle}</span>
+              </button>
+            )}
+
+            {initialNote && onOpenHistory && (
+              <button
+                type="button"
+                onClick={onOpenHistory}
+                className="flex items-center space-x-1 px-2.5 py-1.5 bg-purple-100 hover:bg-purple-200 border-2 border-black rounded-xl font-black text-xs uppercase shadow-[2px_2px_0px_0px_#000] active:scale-95 cursor-pointer"
+                title={t.history.modalTitle}
+              >
+                <History className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span className="hidden sm:inline">{t.history.modalTitle}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto space-y-4 pr-1">
           {/* TITLE INPUT */}
           <CustomInput
-            label="Note Title"
+            label="Título da Nota"
             required
-            placeholder="e.g. Science Exam Revision or Great Ideas..."
+            placeholder="Ex: Resumo de Química, Pauta da Reunião..."
             value={title}
             onChange={(e) => {
               setTitle(e.target.value);
@@ -156,17 +232,17 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <CustomSelect
-                label="Select Folder"
+                label={t.common.folders}
                 options={folderOptions}
                 value={folderId}
                 onChange={(val) => setFolderId(val)}
-                placeholder="Choose Folder"
+                placeholder="Escolher Pasta"
               />
             </div>
 
             <div>
               <label className="block font-black text-xs uppercase tracking-wider text-black mb-1.5">
-                Note Color Palette
+                Cor da Nota
               </label>
               <div className="flex items-center justify-between bg-white border-3 border-black rounded-2xl p-2 shadow-[3px_3px_0px_0px_#000]">
                 {COLOR_PALETTE.map((c) => (
@@ -186,82 +262,104 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
             </div>
           </div>
 
-          {/* TAGS INPUT */}
+          {/* TAGS (N:M ASSIGNMENT) */}
           <div>
             <label className="block font-black text-xs uppercase tracking-wider text-black mb-1.5">
-              Tags &amp; Keywords
+              Etiquetas / Tags ({selectedTagIds.length} selecionadas)
             </label>
-            <div className="flex items-center space-x-2">
-              <div className="relative flex-1">
-                <CustomInput
-                  icon={<Tag className="w-4 h-4" />}
-                  placeholder="Type a tag and press Add (e.g. Study, Ideas)"
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddTag();
-                    }
-                  }}
-                />
-              </div>
-              <CustomButton
-                type="button"
-                variant="secondary"
-                size="md"
-                onClick={handleAddTag}
-              >
-                Add
-              </CustomButton>
-            </div>
-
-            {tags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mt-2.5">
-                {tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center space-x-1 text-xs font-black uppercase bg-[#70D6FF] border-2 border-black px-2.5 py-1 rounded-xl shadow-[2px_2px_0px_0px_#000]"
-                  >
-                    <span>#{tag}</span>
+            {tags.length === 0 ? (
+              <p className="text-xs font-bold text-gray-400 italic">Nenhuma tag cadastrada ainda. Crie tags na barra lateral!</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5 p-2.5 bg-gray-50 border-3 border-black rounded-2xl shadow-[2px_2px_0px_0px_#000]">
+                {tags.map((tag) => {
+                  const isChecked = selectedTagIds.includes(tag.id);
+                  return (
                     <button
+                      key={tag.id}
                       type="button"
-                      onClick={() => handleRemoveTag(tag)}
-                      className="hover:bg-black/10 rounded-full p-0.5"
+                      onClick={() => toggleTag(tag.id)}
+                      className={`px-2.5 py-1 rounded-xl border-2 border-black text-xs font-black uppercase transition-all cursor-pointer flex items-center space-x-1 ${
+                        isChecked
+                          ? 'bg-black text-white shadow-[2px_2px_0px_0px_#FFDE59]'
+                          : 'bg-white hover:bg-yellow-100 text-black'
+                      }`}
                     >
-                      <X className="w-3 h-3 stroke-[3]" />
+                      <span>#{tag.name}</span>
+                      {isChecked && <Check className="w-3.5 h-3.5 stroke-[3] text-yellow-300" />}
                     </button>
-                  </span>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
 
           {/* CONTENT TEXTAREA */}
           <CustomTextarea
-            label="Note Body Content"
-            placeholder="Write your brilliant ideas, tasks, exam concepts, or doodles here..."
+            label="Conteúdo da Nota"
+            placeholder="Escreva seus pensamentos brilhantes, checklists, tabelas ou código..."
             value={content}
             onChange={(e) => setContent(e.target.value)}
-            rows={5}
+            rows={7}
           />
 
+          {/* SAVE AS TEMPLATE DRAWER */}
+          {isSavingTemplate ? (
+            <div className="p-3 bg-yellow-50 border-2 border-black rounded-2xl shadow-[2px_2px_0px_0px_#000] flex items-center space-x-2 animate-pop">
+              <input
+                type="text"
+                placeholder={t.templates.templateName}
+                value={templateName}
+                onChange={(e) => setTemplateName(e.target.value)}
+                className="flex-1 bg-white border-2 border-black rounded-xl px-3 py-1.5 text-xs font-bold"
+              />
+              <CustomButton
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={handleCreateTemplate}
+              >
+                Salvar Modelo
+              </CustomButton>
+              <button
+                type="button"
+                onClick={() => setIsSavingTemplate(false)}
+                className="p-1 hover:bg-gray-200 rounded-lg text-xs font-black"
+              >
+                ✕
+              </button>
+            </div>
+          ) : (
+            <div className="flex justify-between items-center text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSavingTemplate(true);
+                  setTemplateName(title);
+                }}
+                className="font-black text-black hover:underline inline-flex items-center space-x-1 cursor-pointer"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>{t.templates.saveAsTemplate}</span>
+              </button>
+            </div>
+          )}
+
           {/* FOOTER ACTIONS */}
-          <div className="pt-3 flex items-center justify-end space-x-3">
+          <div className="pt-3 flex items-center justify-end space-x-3 border-t-2 border-black/15">
             <CustomButton
               type="button"
               variant="secondary"
               size="md"
               onClick={onClose}
             >
-              Cancel
+              {t.common.cancel}
             </CustomButton>
             <CustomButton
               type="submit"
               variant="primary"
               size="md"
             >
-              {initialNote ? 'Update Note ✏️' : 'Save Cartoon Note 🚀'}
+              {initialNote ? 'Atualizar Nota ✏️' : 'Salvar Nota 🚀'}
             </CustomButton>
           </div>
         </form>
