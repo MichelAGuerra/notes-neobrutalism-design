@@ -1,0 +1,1009 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  Plus, Search, Folder, FolderPlus, FileText, Pin, Trash2, Archive, Calendar, 
+  Clock, MoreVertical, Sparkles, Check, X, Tag, Edit3, ArrowUpRight, ChevronLeft, ChevronRight,
+  Smile, User, Settings, Lock, RotateCcw, AlertCircle
+} from 'lucide-react';
+
+// Color Options for Cartoon Theme
+const COLOR_PALETTE = [
+  { id: 'yellow', bg: 'bg-[#FFDE59]', border: 'border-black', name: 'Canary Yellow', hex: '#FFDE59' },
+  { id: 'pink', bg: 'bg-[#FF91A4]', border: 'border-black', name: 'Bubblegum Pink', hex: '#FF91A4' },
+  { id: 'cyan', bg: 'bg-[#70D6FF]', border: 'border-black', name: 'Sky Cyan', hex: '#70D6FF' },
+  { id: 'green', bg: 'bg-[#8AC926]', border: 'border-black', name: 'Lime Green', hex: '#8AC926' },
+  { id: 'purple', bg: 'bg-[#C77DFF]', border: 'border-black', name: 'Pastel Purple', hex: '#C77DFF' },
+  { id: 'orange', bg: 'bg-[#FF9F1C]', border: 'border-black', name: 'Mango Orange', hex: '#FF9F1C' },
+];
+
+// Initial Mock Data
+const INITIAL_FOLDERS = [
+  { id: 'f1', name: 'Movie Review', color: 'cyan', createdAt: '2025-02-10' },
+  { id: 'f2', name: 'Class Notes', color: 'pink', createdAt: '2025-02-12' },
+  { id: 'f3', name: 'Book Lists', color: 'yellow', createdAt: '2025-02-14' },
+];
+
+const INITIAL_NOTES = [
+  {
+    id: 'n1',
+    folderId: 'f2',
+    title: 'Mid test exam revision',
+    content: 'Ultrices viverra odio congue lecos felis, libero egestas nunc sagi are masa, elit ornare eget sem veib in ulum.\n\nIn augue cursus of adipiscing felis, diam volutpat mauris, id and.',
+    color: 'yellow',
+    isPinned: true,
+    isArchived: false,
+    isTrashed: false,
+    date: '12/12/2025',
+    time: '10:30 PM, Monday',
+    createdAt: new Date('2025-02-12T22:30:00').toISOString()
+  },
+  {
+    id: 'n2',
+    folderId: 'f2',
+    title: 'Biology Chapter 4 Concepts',
+    content: 'Ultrices viverra odio congue lecos felis, libero egestas nunc sagi are masa, elit ornare eget sem veib in ulum.\n\nIn augue cursus of adipiscing felis, diam volutpat mauris, id and.',
+    color: 'pink',
+    isPinned: false,
+    isArchived: false,
+    isTrashed: false,
+    date: '12/12/2025',
+    time: '10:30 PM, Monday',
+    createdAt: new Date('2025-02-12T22:30:00').toISOString()
+  },
+  {
+    id: 'n3',
+    folderId: 'f1',
+    title: "Jonas's notes & Ideas",
+    content: 'Rokity viverra odio congue lecos felis, libero egestas nunc sagi are masa, elit ornare eget sem veib in ulum.',
+    color: 'cyan',
+    isPinned: true,
+    isArchived: false,
+    isTrashed: false,
+    date: '14/12/2025',
+    time: '04:30 PM, Sunday',
+    createdAt: new Date('2025-02-14T16:30:00').toISOString()
+  },
+  {
+    id: 'n4',
+    folderId: 'f3',
+    title: 'Sci-Fi Books to Read This Year',
+    content: '1. Dune Messiah\n2. Neuromancer\n3. Hyperion\n4. Snow Crash\n5. The Left Hand of Darkness',
+    color: 'purple',
+    isPinned: false,
+    isArchived: false,
+    isTrashed: false,
+    date: '15/12/2025',
+    time: '02:15 PM, Tuesday',
+    createdAt: new Date('2025-02-15T14:15:00').toISOString()
+  }
+];
+
+export default function App() {
+  // LocalStorage state with fallbacks
+  const [folders, setFolders] = useState(() => {
+    const saved = localStorage.getItem('notes_plus_folders');
+    return saved ? JSON.parse(saved) : INITIAL_FOLDERS;
+  });
+
+  const [notes, setNotes] = useState(() => {
+    const saved = localStorage.getItem('notes_plus_notes');
+    return saved ? JSON.parse(saved) : INITIAL_NOTES;
+  });
+
+  // UI state
+  const [currentNav, setCurrentNav] = useState('all'); // 'all', 'calendar', 'archive', 'trash', or folderId
+  const [searchQuery, setSearchQuery] = useState('');
+  const [folderTimeFilter, setFolderTimeFilter] = useState('This Week'); // 'Todays', 'This Week', 'This Month'
+  const [noteTimeFilter, setNoteTimeFilter] = useState('Todays'); // 'Todays', 'This Week', 'This Month'
+
+  // Modals
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [addModalType, setAddModalType] = useState('note'); // 'note' | 'folder'
+  const [editingNote, setEditingNote] = useState(null); // note object or null
+  const [selectedFolderForNewNote, setSelectedFolderForNewNote] = useState('');
+
+  // Toast notification
+  const [toastMessage, setToastMessage] = useState(null);
+
+  // New Folder Form State
+  const [newFolderName, setNewFolderName] = useState('');
+  const [newFolderColor, setNewFolderColor] = useState('yellow');
+
+  // New / Edit Note Form State
+  const [noteTitle, setNoteTitle] = useState('');
+  const [noteContent, setNoteContent] = useState('');
+  const [noteFolderId, setNoteFolderId] = useState('');
+  const [noteColor, setNoteColor] = useState('yellow');
+
+  // Save to LocalStorage on state change
+  useEffect(() => {
+    localStorage.setItem('notes_plus_folders', JSON.stringify(folders));
+  }, [folders]);
+
+  useEffect(() => {
+    localStorage.setItem('notes_plus_notes', JSON.stringify(notes));
+  }, [notes]);
+
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  // Helper to get Tailwind BG class for color ID
+  const getBgColorClass = (colorId) => {
+    const found = COLOR_PALETTE.find(c => c.id === colorId);
+    return found ? found.bg : 'bg-[#FFDE59]';
+  };
+
+  // CRUD Operations
+  const handleCreateFolder = (e) => {
+    e.preventDefault();
+    if (!newFolderName.trim()) return;
+
+    const newFolder = {
+      id: 'f_' + Date.now(),
+      name: newFolderName.trim(),
+      color: newFolderColor,
+      createdAt: new Date().toISOString()
+    };
+
+    setFolders([...folders, newFolder]);
+    setNewFolderName('');
+    setIsAddModalOpen(false);
+    showToast('Folder created with success! 📁');
+  };
+
+  const handleCreateOrUpdateNote = (e) => {
+    e.preventDefault();
+    if (!noteTitle.trim()) return;
+
+    const now = new Date();
+    const formattedDate = now.toLocaleDateString('en-GB'); // DD/MM/YYYY
+    const formattedTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + 
+      ', ' + now.toLocaleDateString('en-US', { weekday: 'long' });
+
+    if (editingNote) {
+      // Update existing note
+      setNotes(notes.map(n => n.id === editingNote.id ? {
+        ...n,
+        title: noteTitle,
+        content: noteContent,
+        folderId: noteFolderId,
+        color: noteColor,
+        date: formattedDate,
+        time: formattedTime
+      } : n));
+      showToast('Note updated! ✏️');
+    } else {
+      // Create new note
+      const newNote = {
+        id: 'n_' + Date.now(),
+        folderId: noteFolderId || (folders[0] ? folders[0].id : ''),
+        title: noteTitle,
+        content: noteContent,
+        color: noteColor,
+        isPinned: false,
+        isArchived: false,
+        isTrashed: false,
+        date: formattedDate,
+        time: formattedTime,
+        createdAt: now.toISOString()
+      };
+      setNotes([newNote, ...notes]);
+      showToast('New cartoon note created! 🌟');
+    }
+
+    resetNoteForm();
+    setIsAddModalOpen(false);
+    setEditingNote(null);
+  };
+
+  const resetNoteForm = () => {
+    setNoteTitle('');
+    setNoteContent('');
+    setNoteFolderId(folders[0]?.id || '');
+    setNoteColor('yellow');
+  };
+
+  const openEditNoteModal = (note) => {
+    setEditingNote(note);
+    setNoteTitle(note.title);
+    setNoteContent(note.content);
+    setNoteFolderId(note.folderId || '');
+    setNoteColor(note.color || 'yellow');
+  };
+
+  const togglePinNote = (id, e) => {
+    e.stopPropagation();
+    setNotes(notes.map(n => n.id === id ? { ...n, isPinned: !n.isPinned } : n));
+  };
+
+  const toggleArchiveNote = (id, e) => {
+    e.stopPropagation();
+    setNotes(notes.map(n => {
+      if (n.id === id) {
+        const nextArchived = !n.isArchived;
+        showToast(nextArchived ? 'Note moved to Archive 📦' : 'Note restored from Archive ✨');
+        return { ...n, isArchived: nextArchived };
+      }
+      return n;
+    }));
+  };
+
+  const moveToTrash = (id, e) => {
+    e.stopPropagation();
+    setNotes(notes.map(n => n.id === id ? { ...n, isTrashed: true } : n));
+    showToast('Note moved to Trash 🗑️');
+  };
+
+  const restoreFromTrash = (id, e) => {
+    e.stopPropagation();
+    setNotes(notes.map(n => n.id === id ? { ...n, isTrashed: false } : n));
+    showToast('Note restored from Trash ♻️');
+  };
+
+  const deletePermanently = (id, e) => {
+    e.stopPropagation();
+    setNotes(notes.filter(n => n.id !== id));
+    showToast('Note permanently deleted! ❌');
+  };
+
+  // Filtering Logic
+  const filteredNotes = useMemo(() => {
+    return notes.filter(note => {
+      // Search filter
+      const matchesSearch = 
+        note.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        note.content.toLowerCase().includes(searchQuery.toLowerCase());
+
+      if (!matchesSearch) return false;
+
+      // Nav View Filter
+      if (currentNav === 'trash') {
+        return note.isTrashed;
+      }
+
+      // If viewing trash, ignore other archived/trashed status
+      if (note.isTrashed) return false;
+
+      if (currentNav === 'archive') {
+        return note.isArchived;
+      }
+
+      if (note.isArchived) return false;
+
+      if (currentNav === 'all' || currentNav === 'calendar') {
+        return true;
+      }
+
+      // Filter by folder selection
+      return note.folderId === currentNav;
+    });
+  }, [notes, searchQuery, currentNav]);
+
+  // Separate Pinned and Unpinned
+  const pinnedNotes = useMemo(() => filteredNotes.filter(n => n.isPinned), [filteredNotes]);
+  const unpinnedNotes = useMemo(() => filteredNotes.filter(n => !n.isPinned), [filteredNotes]);
+
+  // Folder Counts
+  const getFolderNoteCount = (folderId) => {
+    return notes.filter(n => n.folderId === folderId && !n.isTrashed && !n.isArchived).length;
+  };
+
+  const activeNotesCount = notes.filter(n => !n.isTrashed && !n.isArchived).length;
+  const archiveNotesCount = notes.filter(n => n.isArchived && !n.isTrashed).length;
+  const trashNotesCount = notes.filter(n => n.isTrashed).length;
+
+  return (
+    <div className="min-h-screen bg-[#F4F0EA] text-black font-sans flex flex-col md:flex-row antialiased selection:bg-yellow-300">
+      
+      {/* TOAST NOTIFICATION */}
+      {toastMessage && (
+        <div className="fixed top-5 right-5 z-50 bg-black text-white px-5 py-3 rounded-2xl border-4 border-black shadow-[4px_4px_0px_0px_#FFDE59] font-black text-sm flex items-center space-x-2 animate-bounce">
+          <Sparkles className="w-5 h-5 text-yellow-300" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* SIDEBAR */}
+      <aside className="w-full md:w-64 bg-white border-b-4 md:border-b-0 md:border-r-4 border-black p-5 flex flex-col justify-between shrink-0">
+        <div>
+          {/* LOGO */}
+          <div className="flex items-center space-x-3 mb-8">
+            <div className="w-12 h-12 bg-[#FF91A4] border-4 border-black rounded-2xl shadow-[3px_3px_0px_0px_#000] flex items-center justify-center font-black text-xl rotate-[-3deg]">
+              N+
+            </div>
+            <div>
+              <h1 className="text-2xl font-extrabold tracking-tight leading-none uppercase">Notes Plus</h1>
+              <span className="text-xs font-bold text-gray-500 tracking-wider">CARTOON EDITION</span>
+            </div>
+          </div>
+
+          {/* ADD NEW BUTTON */}
+          <button
+            onClick={() => {
+              setEditingNote(null);
+              resetNoteForm();
+              setIsAddModalOpen(true);
+            }}
+            className="w-full bg-[#FFDE59] hover:bg-[#ffe575] text-black border-4 border-black rounded-2xl py-3 px-4 font-black flex items-center justify-center space-x-2 shadow-[4px_4px_0px_0px_#000] active:translate-x-1 active:translate-y-1 active:shadow-[0px_0px_0px_0px_#000] transition-all mb-8 group"
+          >
+            <div className="bg-black text-white p-1 rounded-lg group-hover:rotate-90 transition-transform">
+              <Plus className="w-4 h-4 stroke-[3]" />
+            </div>
+            <span className="text-base tracking-wide uppercase">Add New</span>
+          </button>
+
+          {/* NAVIGATION LINKS */}
+          <nav className="space-y-2">
+            <button
+              onClick={() => setCurrentNav('all')}
+              className={`w-full flex items-center justify-between p-3 rounded-xl border-2 font-black transition-all ${
+                currentNav === 'all'
+                  ? 'bg-[#70D6FF] border-black shadow-[3px_3px_0px_0px_#000]'
+                  : 'bg-transparent border-transparent hover:border-black hover:bg-gray-100'
+              }`}
+            >
+              <div className="flex items-center space-x-3">
+                <FileText className="w-5 h-5 stroke-[2.5]" />
+                <span>All Notes</span>
+              </div>
+              <span className="bg-black text-white px-2 py-0.5 rounded-lg text-xs font-black">
+                {activeNotesCount}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setCurrentNav('calendar')}
+              className={`w-full flex items-center justify-between p-3 rounded-xl border-2 font-black transition-all ${
+                currentNav === 'calendar'
+                  ? 'bg-[#C77DFF] border-black shadow-[3px_3px_0px_0px_#000]'
+                  : 'bg-transparent border-transparent hover:border-black hover:bg-gray-100'
+              }`}
+            >
+              <div className="flex items-center space-x-3">
+                <Calendar className="w-5 h-5 stroke-[2.5]" />
+                <span>Calendar View</span>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setCurrentNav('archive')}
+              className={`w-full flex items-center justify-between p-3 rounded-xl border-2 font-black transition-all ${
+                currentNav === 'archive'
+                  ? 'bg-[#8AC926] border-black shadow-[3px_3px_0px_0px_#000]'
+                  : 'bg-transparent border-transparent hover:border-black hover:bg-gray-100'
+              }`}
+            >
+              <div className="flex items-center space-x-3">
+                <Archive className="w-5 h-5 stroke-[2.5]" />
+                <span>Archive</span>
+              </div>
+              <span className="bg-black text-white px-2 py-0.5 rounded-lg text-xs font-black">
+                {archiveNotesCount}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setCurrentNav('trash')}
+              className={`w-full flex items-center justify-between p-3 rounded-xl border-2 font-black transition-all ${
+                currentNav === 'trash'
+                  ? 'bg-[#FF91A4] border-black shadow-[3px_3px_0px_0px_#000]'
+                  : 'bg-transparent border-transparent hover:border-black hover:bg-gray-100'
+              }`}
+            >
+              <div className="flex items-center space-x-3">
+                <Trash2 className="w-5 h-5 stroke-[2.5]" />
+                <span>Trash</span>
+              </div>
+              <span className="bg-black text-white px-2 py-0.5 rounded-lg text-xs font-black">
+                {trashNotesCount}
+              </span>
+            </button>
+          </nav>
+
+          {/* FOLDERS SECTION IN SIDEBAR */}
+          <div className="mt-8">
+            <div className="flex items-center justify-between px-1 mb-3">
+              <span className="text-xs font-black text-gray-400 uppercase tracking-wider">Folders</span>
+              <button 
+                onClick={() => {
+                  setAddModalType('folder');
+                  setIsAddModalOpen(true);
+                }}
+                className="p-1 hover:bg-gray-200 rounded-lg border-2 border-black bg-white"
+                title="Add New Folder"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[3]" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+              {folders.map((f) => {
+                const count = getFolderNoteCount(f.id);
+                const isSelected = currentNav === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    onClick={() => setCurrentNav(f.id)}
+                    className={`w-full flex items-center justify-between p-2.5 rounded-xl border-2 font-black text-sm transition-all ${
+                      isSelected
+                        ? `${getBgColorClass(f.color)} border-black shadow-[3px_3px_0px_0px_#000]`
+                        : 'bg-white border-black/10 hover:border-black hover:bg-gray-50'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-2 truncate">
+                      <Folder className="w-4 h-4 fill-black/20 shrink-0" />
+                      <span className="truncate">{f.name}</span>
+                    </div>
+                    <span className="text-xs bg-black text-white px-1.5 py-0.5 rounded-md shrink-0">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* PRO BANNER CARTOON */}
+        <div className="mt-8 bg-[#FF9F1C] border-4 border-black rounded-2xl p-4 shadow-[4px_4px_0px_0px_#000] relative overflow-hidden">
+          <div className="flex items-center space-x-3 mb-2">
+            <div className="bg-white p-2 rounded-xl border-2 border-black">
+              <Smile className="w-6 h-6 text-black stroke-[2.5]" />
+            </div>
+            <div>
+              <p className="font-extrabold text-sm leading-tight">Unlock Notes Pro!</p>
+              <p className="text-[10px] font-bold text-black/80">Unlimited space & doodles</p>
+            </div>
+          </div>
+          <button 
+            onClick={() => showToast('🎉 Pro Feature unlocked! Enjoy unlimited power!')}
+            className="w-full mt-2 bg-black text-white hover:bg-gray-900 border-2 border-black rounded-xl py-2 font-black text-xs uppercase flex items-center justify-center space-x-1 shadow-[2px_2px_0px_0px_#FFF] active:translate-y-0.5"
+          >
+            <span>Upgrade Pro</span>
+            <ArrowUpRight className="w-3.5 h-3.5 stroke-[3]" />
+          </button>
+        </div>
+      </aside>
+
+      {/* MAIN CONTENT AREA */}
+      <main className="flex-1 p-4 md:p-8 overflow-y-auto">
+        
+        {/* TOPBAR / HEADER */}
+        <header className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 mb-8">
+          <div>
+            <h2 className="text-3xl font-black uppercase tracking-tight flex items-center space-x-2">
+              <span>MY NOTES</span>
+              <span className="text-sm bg-black text-white px-2.5 py-1 rounded-xl">
+                {currentNav === 'all' && 'All'}
+                {currentNav === 'calendar' && 'Calendar View'}
+                {currentNav === 'archive' && 'Archived'}
+                {currentNav === 'trash' && 'Trash Bin'}
+                {folders.find(f => f.id === currentNav)?.name}
+              </span>
+            </h2>
+            <p className="text-sm font-bold text-gray-500">Organize your thoughts with cartoon superpowers!</p>
+          </div>
+
+          <div className="flex items-center space-x-3">
+            {/* SEARCH INPUT */}
+            <div className="relative flex-1 md:w-72">
+              <input
+                type="text"
+                placeholder="Search notes or tags..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-white border-4 border-black rounded-2xl py-2.5 pl-10 pr-4 font-bold placeholder-gray-400 shadow-[3px_3px_0px_0px_#000] focus:outline-none focus:ring-2 focus:ring-black"
+              />
+              <Search className="w-5 h-5 absolute left-3 top-3 text-black stroke-[3]" />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-3 top-3 bg-black text-white rounded-full p-0.5 hover:scale-110"
+                >
+                  <X className="w-3.5 h-3.5 stroke-[3]" />
+                </button>
+              )}
+            </div>
+
+            {/* USER PROFILE */}
+            <div className="flex items-center space-x-2 bg-white border-4 border-black rounded-2xl p-1.5 shadow-[3px_3px_0px_0px_#000] cursor-pointer hover:bg-gray-50">
+              <div className="w-9 h-9 bg-[#70D6FF] border-2 border-black rounded-xl flex items-center justify-center font-black">
+                <User className="w-5 h-5 stroke-[2.5]" />
+              </div>
+              <span className="font-extrabold text-sm pr-2 hidden lg:inline">Sayef M.</span>
+            </div>
+          </div>
+        </header>
+
+        {/* SECTION 1: RECENT FOLDERS (Visible when on 'all' view) */}
+        {currentNav === 'all' && !searchQuery && (
+          <section className="mb-10">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-2">
+              <h3 className="text-2xl font-black uppercase tracking-tight flex items-center space-x-2">
+                <span>Recent Folders</span>
+              </h3>
+
+              {/* Time Filter Tabs */}
+              <div className="flex bg-white border-3 border-black p-1 rounded-2xl shadow-[3px_3px_0px_0px_#000] self-start sm:self-auto">
+                {['Todays', 'This Week', 'This Month'].map((tab) => (
+                  <button
+                    key={tab}
+                    onClick={() => setFolderTimeFilter(tab)}
+                    className={`px-3 py-1 rounded-xl text-xs font-black transition-all ${
+                      folderTimeFilter === tab
+                        ? 'bg-black text-white'
+                        : 'text-black hover:bg-gray-100'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* FOLDERS GRID */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              {folders.map((folder) => {
+                const count = getFolderNoteCount(folder.id);
+                return (
+                  <div
+                    key={folder.id}
+                    onClick={() => setCurrentNav(folder.id)}
+                    className={`p-5 rounded-2xl border-4 border-black ${getBgColorClass(folder.color)} shadow-[5px_5px_0px_0px_#000] hover:-translate-y-1 hover:shadow-[7px_7px_0px_0px_#000] transition-all cursor-pointer relative group flex flex-col justify-between`}
+                  >
+                    <div className="flex items-start justify-between mb-4">
+                      <div className="w-10 h-10 bg-white border-3 border-black rounded-xl flex items-center justify-center shadow-[2px_2px_0px_0px_#000]">
+                        <Folder className="w-5 h-5 text-black stroke-[2.5] fill-black/10" />
+                      </div>
+                      <button 
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (confirm(`Delete folder "${folder.name}"? Notes inside will remain.`)) {
+                            setFolders(folders.filter(f => f.id !== folder.id));
+                            showToast('Folder removed! 📁');
+                          }
+                        }}
+                        className="p-1 rounded-lg border-2 border-black bg-white hover:bg-red-200 transition-colors opacity-80 group-hover:opacity-100"
+                        title="Delete Folder"
+                      >
+                        <Trash2 className="w-4 h-4 stroke-[2.5]" />
+                      </button>
+                    </div>
+
+                    <div>
+                      <h4 className="font-extrabold text-xl text-black leading-tight mb-1">{folder.name}</h4>
+                      <p className="text-xs font-black text-black/60 uppercase">{count} {count === 1 ? 'Note' : 'Notes'}</p>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* NEW FOLDER BUTTON CARD */}
+              <button
+                onClick={() => {
+                  setAddModalType('folder');
+                  setIsAddModalOpen(true);
+                }}
+                className="p-5 rounded-2xl border-4 border-dashed border-black bg-white/60 hover:bg-white shadow-[4px_4px_0px_0px_#000] hover:-translate-y-1 transition-all flex flex-col items-center justify-center min-h-[130px] group"
+              >
+                <div className="w-10 h-10 bg-yellow-300 border-3 border-black rounded-xl flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
+                  <FolderPlus className="w-5 h-5 text-black stroke-[2.5]" />
+                </div>
+                <span className="font-black text-sm uppercase">New Folder</span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* SECTION 2: MY NOTES */}
+        <section>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-2">
+            <h3 className="text-2xl font-black uppercase tracking-tight">
+              {currentNav === 'trash' ? 'Trash Notes' : currentNav === 'archive' ? 'Archived Notes' : 'My Notes'}
+            </h3>
+
+            {/* Note Controls */}
+            <div className="flex items-center space-x-3">
+              <div className="flex bg-white border-3 border-black p-1 rounded-2xl shadow-[3px_3px_0px_0px_#000]">
+                {['Todays', 'This Week', 'This Month'].map((tab) => (
+                  <button
+                    key={tab}
+                    onClick={() => setNoteTimeFilter(tab)}
+                    className={`px-3 py-1 rounded-xl text-xs font-black transition-all ${
+                      noteTimeFilter === tab
+                        ? 'bg-black text-white'
+                        : 'text-black hover:bg-gray-100'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* EMPTY STATE */}
+          {filteredNotes.length === 0 && (
+            <div className="bg-white border-4 border-black rounded-2xl p-12 text-center shadow-[6px_6px_0px_0px_#000] my-6">
+              <div className="w-20 h-20 bg-yellow-300 border-4 border-black rounded-3xl mx-auto flex items-center justify-center mb-4 rotate-3 shadow-[4px_4px_0px_0px_#000]">
+                <FileText className="w-10 h-10 stroke-[2.5]" />
+              </div>
+              <h4 className="text-2xl font-black uppercase mb-2">No Notes Found!</h4>
+              <p className="font-bold text-gray-500 max-w-sm mx-auto mb-6">
+                {searchQuery 
+                  ? `No results matching "${searchQuery}". Try a different keyword.`
+                  : "Your cartoon notebook is currently empty for this section."}
+              </p>
+              <button
+                onClick={() => {
+                  setEditingNote(null);
+                  resetNoteForm();
+                  setIsAddModalOpen(true);
+                }}
+                className="bg-[#8AC926] border-3 border-black rounded-xl px-5 py-2.5 font-black text-sm uppercase shadow-[3px_3px_0px_0px_#000] hover:bg-[#9bd436] active:translate-y-0.5"
+              >
+                Create First Note ✏️
+              </button>
+            </div>
+          )}
+
+          {/* PINNED NOTES SECTION */}
+          {pinnedNotes.length > 0 && currentNav !== 'trash' && currentNav !== 'archive' && (
+            <div className="mb-8">
+              <div className="flex items-center space-x-2 mb-3">
+                <Pin className="w-4 h-4 fill-black stroke-[2.5]" />
+                <span className="text-xs font-black uppercase tracking-wider text-black/70">Pinned Notes</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+                {pinnedNotes.map((note) => (
+                  <CartoonNoteCard
+                    key={note.id}
+                    note={note}
+                    folderName={folders.find(f => f.id === note.folderId)?.name}
+                    onPin={togglePinNote}
+                    onArchive={toggleArchiveNote}
+                    onDelete={moveToTrash}
+                    onEdit={openEditNoteModal}
+                    bgColor={getBgColorClass(note.color)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* UNPINNED OR ALL OTHER NOTES GRID */}
+          {(unpinnedNotes.length > 0 || currentNav === 'trash' || currentNav === 'archive') && (
+            <div>
+              {pinnedNotes.length > 0 && unpinnedNotes.length > 0 && (
+                <div className="flex items-center space-x-2 mb-3">
+                  <FileText className="w-4 h-4 stroke-[2.5]" />
+                  <span className="text-xs font-black uppercase tracking-wider text-black/70">Other Notes</span>
+                </div>
+              )}
+              
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+                {/* NEW NOTE DASHED CARD */}
+                {currentNav !== 'trash' && currentNav !== 'archive' && (
+                  <button
+                    onClick={() => {
+                      setEditingNote(null);
+                      resetNoteForm();
+                      setIsAddModalOpen(true);
+                    }}
+                    className="p-6 rounded-2xl border-4 border-dashed border-black bg-white/60 hover:bg-white shadow-[5px_5px_0px_0px_#000] hover:-translate-y-1 transition-all flex flex-col items-center justify-center min-h-[220px] group text-center"
+                  >
+                    <div className="w-12 h-12 bg-[#FF91A4] border-3 border-black rounded-2xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+                      <Plus className="w-6 h-6 text-black stroke-[3]" />
+                    </div>
+                    <span className="font-black text-base uppercase">New Note</span>
+                    <span className="text-xs font-bold text-gray-500 mt-1">Click to create cartoon note</span>
+                  </button>
+                )}
+
+                {(currentNav === 'trash' || currentNav === 'archive' ? filteredNotes : unpinnedNotes).map((note) => (
+                  <CartoonNoteCard
+                    key={note.id}
+                    note={note}
+                    folderName={folders.find(f => f.id === note.folderId)?.name}
+                    onPin={togglePinNote}
+                    onArchive={toggleArchiveNote}
+                    onDelete={moveToTrash}
+                    onRestore={restoreFromTrash}
+                    onPermanentDelete={deletePermanently}
+                    onEdit={openEditNoteModal}
+                    bgColor={getBgColorClass(note.color)}
+                    isTrashView={currentNav === 'trash'}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* CREATE / EDIT MODAL */}
+      {(isAddModalOpen || editingNote) && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border-4 border-black rounded-3xl p-6 md:p-8 w-full max-w-lg shadow-[8px_8px_0px_0px_#000] animate-in fade-in zoom-in duration-200 relative">
+            
+            {/* CLOSE BUTTON */}
+            <button
+              onClick={() => {
+                setIsAddModalOpen(false);
+                setEditingNote(null);
+              }}
+              className="absolute top-4 right-4 bg-red-400 hover:bg-red-500 border-2 border-black p-1.5 rounded-xl shadow-[2px_2px_0px_0px_#000] active:translate-y-0.5"
+            >
+              <X className="w-5 h-5 stroke-[3]" />
+            </button>
+
+            {/* MODAL TITLE */}
+            <div className="mb-6">
+              <h3 className="text-2xl font-black uppercase flex items-center space-x-2">
+                <span>{editingNote ? 'Edit Note' : addModalType === 'folder' ? 'Create Folder' : 'New Note'}</span>
+                <span className="text-xs bg-yellow-300 border-2 border-black px-2 py-0.5 rounded-lg">Cartoon</span>
+              </h3>
+            </div>
+
+            {/* TOGGLE NOTE / FOLDER SWITCH (Only when creating new) */}
+            {!editingNote && (
+              <div className="flex bg-gray-100 border-3 border-black rounded-xl p-1 mb-6">
+                <button
+                  type="button"
+                  onClick={() => setAddModalType('note')}
+                  className={`flex-1 py-2 font-black text-xs uppercase rounded-lg transition-all ${
+                    addModalType === 'note' ? 'bg-[#FFDE59] border-2 border-black shadow-[2px_2px_0px_0px_#000]' : 'text-gray-600'
+                  }`}
+                >
+                  Create Note 📝
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddModalType('folder')}
+                  className={`flex-1 py-2 font-black text-xs uppercase rounded-lg transition-all ${
+                    addModalType === 'folder' ? 'bg-[#70D6FF] border-2 border-black shadow-[2px_2px_0px_0px_#000]' : 'text-gray-600'
+                  }`}
+                >
+                  Create Folder 📁
+                </button>
+              </div>
+            )}
+
+            {/* FORM: CREATE FOLDER */}
+            {addModalType === 'folder' && !editingNote ? (
+              <form onSubmit={handleCreateFolder} className="space-y-4">
+                <div>
+                  <label className="block font-black text-xs uppercase mb-1">Folder Name</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Work Projects, Ideas..."
+                    value={newFolderName}
+                    onChange={(e) => setNewFolderName(e.target.value)}
+                    className="w-full bg-white border-3 border-black rounded-xl p-3 font-bold focus:outline-none focus:ring-2 focus:ring-black shadow-[3px_3px_0px_0px_#000]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-black text-xs uppercase mb-2">Folder Color</label>
+                  <div className="flex space-x-3">
+                    {COLOR_PALETTE.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setNewFolderColor(c.id)}
+                        className={`w-9 h-9 rounded-xl border-3 border-black ${c.bg} shadow-[2px_2px_0px_0px_#000] flex items-center justify-center ${
+                          newFolderColor === c.id ? 'ring-4 ring-black ring-offset-2' : ''
+                        }`}
+                      >
+                        {newFolderColor === c.id && <Check className="w-5 h-5 stroke-[3]" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-4 flex justify-end space-x-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddModalOpen(false)}
+                    className="px-5 py-2.5 font-black text-xs uppercase border-2 border-black rounded-xl hover:bg-gray-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-6 py-2.5 bg-[#70D6FF] border-3 border-black rounded-xl font-black text-xs uppercase shadow-[3px_3px_0px_0px_#000] hover:bg-[#85ddff] active:translate-y-0.5"
+                  >
+                    Save Folder
+                  </button>
+                </div>
+              </form>
+            ) : (
+              /* FORM: CREATE / EDIT NOTE */
+              <form onSubmit={handleCreateOrUpdateNote} className="space-y-4">
+                <div>
+                  <label className="block font-black text-xs uppercase mb-1">Note Title</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Science Exam Revision..."
+                    value={noteTitle}
+                    onChange={(e) => setNoteTitle(e.target.value)}
+                    className="w-full bg-white border-3 border-black rounded-xl p-3 font-bold focus:outline-none focus:ring-2 focus:ring-black shadow-[3px_3px_0px_0px_#000]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-black text-xs uppercase mb-1">Folder</label>
+                    <select
+                      value={noteFolderId}
+                      onChange={(e) => setNoteFolderId(e.target.value)}
+                      className="w-full bg-white border-3 border-black rounded-xl p-3 font-bold focus:outline-none focus:ring-2 focus:ring-black shadow-[3px_3px_0px_0px_#000]"
+                    >
+                      <option value="">No Folder</option>
+                      {folders.map(f => (
+                        <option key={f.id} value={f.id}>{f.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-black text-xs uppercase mb-1">Color Palette</label>
+                    <div className="flex items-center justify-between bg-white border-3 border-black rounded-xl p-2 shadow-[3px_3px_0px_0px_#000]">
+                      {COLOR_PALETTE.slice(0, 5).map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setNoteColor(c.id)}
+                          className={`w-6 h-6 rounded-lg border-2 border-black ${c.bg} ${
+                            noteColor === c.id ? 'scale-125 ring-2 ring-black' : ''
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-black text-xs uppercase mb-1">Content</label>
+                  <textarea
+                    rows={5}
+                    placeholder="Write your brilliant thoughts here..."
+                    value={noteContent}
+                    onChange={(e) => setNoteContent(e.target.value)}
+                    className="w-full bg-white border-3 border-black rounded-xl p-3 font-bold focus:outline-none focus:ring-2 focus:ring-black shadow-[3px_3px_0px_0px_#000] resize-none"
+                  />
+                </div>
+
+                <div className="pt-2 flex justify-end space-x-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAddModalOpen(false);
+                      setEditingNote(null);
+                    }}
+                    className="px-5 py-2.5 font-black text-xs uppercase border-2 border-black rounded-xl hover:bg-gray-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-6 py-2.5 bg-[#FFDE59] border-3 border-black rounded-xl font-black text-xs uppercase shadow-[3px_3px_0px_0px_#000] hover:bg-[#ffe373] active:translate-y-0.5"
+                  >
+                    {editingNote ? 'Update Note ✏️' : 'Save Note 🚀'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// CARTOON NOTE CARD COMPONENT
+function CartoonNoteCard({
+  note,
+  folderName,
+  onPin,
+  onArchive,
+  onDelete,
+  onRestore,
+  onPermanentDelete,
+  onEdit,
+  bgColor,
+  isTrashView = false
+}) {
+  return (
+    <div
+      onClick={() => !isTrashView && onEdit(note)}
+      className={`p-5 rounded-2xl border-4 border-black ${bgColor} shadow-[5px_5px_0px_0px_#000] hover:-translate-y-1 hover:shadow-[7px_7px_0px_0px_#000] transition-all cursor-pointer relative flex flex-col justify-between group min-h-[220px]`}
+    >
+      <div>
+        {/* CARD HEADER */}
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center space-x-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider bg-black text-white px-2 py-0.5 rounded-md">
+              {note.date}
+            </span>
+            {folderName && (
+              <span className="text-[10px] font-black uppercase bg-white border-2 border-black px-1.5 py-0.5 rounded-md truncate max-w-[90px]">
+                {folderName}
+              </span>
+            )}
+          </div>
+
+          {/* PIN & ACTION BUTTONS */}
+          {!isTrashView && (
+            <div className="flex items-center space-x-1">
+              <button
+                onClick={(e) => onPin(note.id, e)}
+                className={`p-1.5 rounded-lg border-2 border-black bg-white hover:bg-yellow-200 transition-transform active:scale-95 ${
+                  note.isPinned ? 'rotate-[-12deg] bg-yellow-300' : ''
+                }`}
+                title={note.isPinned ? 'Unpin Note' : 'Pin Note'}
+              >
+                <Pin className={`w-3.5 h-3.5 stroke-[3] ${note.isPinned ? 'fill-black' : ''}`} />
+              </button>
+
+              <button
+                onClick={(e) => onArchive(note.id, e)}
+                className="p-1.5 rounded-lg border-2 border-black bg-white hover:bg-emerald-200 transition-transform active:scale-95 opacity-0 group-hover:opacity-100"
+                title="Archive Note"
+              >
+                <Archive className="w-3.5 h-3.5 stroke-[3]" />
+              </button>
+
+              <button
+                onClick={(e) => onDelete(note.id, e)}
+                className="p-1.5 rounded-lg border-2 border-black bg-white hover:bg-red-200 transition-transform active:scale-95 opacity-0 group-hover:opacity-100"
+                title="Move to Trash"
+              >
+                <Trash2 className="w-3.5 h-3.5 stroke-[3]" />
+              </button>
+            </div>
+          )}
+
+          {isTrashView && (
+            <div className="flex items-center space-x-1">
+              <button
+                onClick={(e) => onRestore(note.id, e)}
+                className="p-1.5 rounded-lg border-2 border-black bg-white hover:bg-green-200 transition-transform"
+                title="Restore Note"
+              >
+                <RotateCcw className="w-3.5 h-3.5 stroke-[3]" />
+              </button>
+              <button
+                onClick={(e) => onPermanentDelete(note.id, e)}
+                className="p-1.5 rounded-lg border-2 border-black bg-red-400 hover:bg-red-500 text-white transition-transform"
+                title="Delete Permanently"
+              >
+                <X className="w-3.5 h-3.5 stroke-[3]" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* TITLE & CONTENT */}
+        <h4 className="font-black text-lg text-black leading-snug mb-2 line-clamp-2">
+          {note.title}
+        </h4>
+        <p className="text-xs font-bold text-black/80 line-clamp-4 leading-relaxed whitespace-pre-line">
+          {note.content}
+        </p>
+      </div>
+
+      {/* CARD FOOTER */}
+      <div className="mt-4 pt-2 border-t-2 border-black/20 flex items-center justify-between text-[11px] font-black text-black/70">
+        <div className="flex items-center space-x-1">
+          <Clock className="w-3 h-3 stroke-[3]" />
+          <span>{note.time}</span>
+        </div>
+        <Edit3 className="w-3.5 h-3.5 stroke-[3] opacity-0 group-hover:opacity-100 transition-opacity" />
+      </div>
+    </div>
+  );
+}

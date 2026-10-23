@@ -1,0 +1,6 @@
+{
+  "name": "Notes Plus - Cartoon Edition",
+  "description": "Interactive Neubrutalism SaaS notebook with folders, calendar view, real-time search, color palettes, and full local persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
