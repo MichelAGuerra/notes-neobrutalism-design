@@ -6,7 +6,7 @@ export interface CustomButtonProps extends React.ButtonHTMLAttributes<HTMLButton
   icon?: React.ReactNode;
 }
 
-export const CustomButton: React.FC<CustomButtonProps> = ({
+export const CustomButton = React.forwardRef<HTMLButtonElement, CustomButtonProps>(({
   children,
   variant = 'primary',
   size = 'md',
@@ -14,7 +14,7 @@ export const CustomButton: React.FC<CustomButtonProps> = ({
   className = '',
   disabled,
   ...props
-}) => {
+}, ref) => {
   const variantStyles: Record<string, string> = {
     primary: 'bg-[#FFDE59] hover:bg-[#ffe575] text-black border-black',
     secondary: 'bg-white hover:bg-gray-100 text-black border-black',
@@ -36,6 +36,7 @@ export const CustomButton: React.FC<CustomButtonProps> = ({
 
   return (
     <button
+      ref={ref}
       disabled={disabled}
       className={`
         inline-flex items-center justify-center gap-2 select-none uppercase tracking-wide cursor-pointer transition-all
@@ -50,4 +51,6 @@ export const CustomButton: React.FC<CustomButtonProps> = ({
       {children}
     </button>
   );
-};
+});
+
+CustomButton.displayName = 'CustomButton';

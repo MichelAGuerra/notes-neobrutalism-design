@@ -90,6 +90,13 @@ function NotesPlusWorkspace() {
   const [editingFolder, setEditingFolder] = useState<FolderType | null>(null);
   const [defaultFolderForNewNote, setDefaultFolderForNewNote] = useState<string>('');
 
+  // Deleting note tracking for cartoon animation
+  const [deletingNoteIds, setDeletingNoteIds] = useState<string[]>([]);
+  const pendingDeleteActions = useRef<Map<string, boolean>>(new Map());
+
+  // Just saved note tracking for cartoon arrival animation
+  const [justSavedNoteId, setJustSavedNoteId] = useState<string | null>(null);
+
   // Confirmation Dialog
   const [confirmState, setConfirmState] = useState<ConfirmDialogState>({
     isOpen: false,
@@ -213,12 +220,18 @@ function NotesPlusWorkspace() {
     tagIds: string[];
   }) => {
     try {
+      const savedId = editingNote?.id || ('n_' + Date.now());
       await repository.saveNote({
-        id: editingNote?.id,
+        id: savedId,
         ...noteData,
         state: editingNote?.state || 'active',
         isPinned: editingNote?.isPinned ?? false,
       }, true);
+
+      setJustSavedNoteId(savedId);
+      setTimeout(() => {
+        setJustSavedNoteId((prev) => (prev === savedId ? null : prev));
+      }, 2000);
 
       showToast(editingNote ? 'Nota atualizada! ✏️' : 'Nova nota salva na nuvem! 🌟');
       setIsNoteModalOpen(false);
@@ -233,8 +246,34 @@ function NotesPlusWorkspace() {
     const note = notes.find((n) => n.id === id);
     if (!note) return;
     const nextPinned = !note.isPinned;
-    await repository.saveNote({ id, isPinned: nextPinned });
-    showToast(nextPinned ? t.common.pin + '! 📌' : t.common.unpin + '! 📌');
+
+    // Optimistic UI update so the user immediately sees the card move to/from pinned
+    setNotes((prevNotes) =>
+      prevNotes.map((n) => (n.id === id ? { ...n, isPinned: nextPinned } : n))
+    );
+
+    if (viewingNote && viewingNote.id === id) {
+      setViewingNote({ ...viewingNote, isPinned: nextPinned });
+    }
+
+    try {
+      await repository.saveNote({ ...note, isPinned: nextPinned }, false);
+      showToast(
+        nextPinned
+          ? (lang === 'pt-BR' ? 'Nota fixada com sucesso! 📌' : lang === 'es' ? '¡Nota fijada con éxito! 📌' : 'Note pinned successfully! 📌')
+          : (lang === 'pt-BR' ? 'Nota desafixada! 📌' : lang === 'es' ? '¡Nota desfijada! 📌' : 'Note unpinned! 📌'),
+        'success'
+      );
+    } catch (err) {
+      // Revert optimistic update on failure
+      setNotes((prevNotes) =>
+        prevNotes.map((n) => (n.id === id ? { ...n, isPinned: !nextPinned } : n))
+      );
+      if (viewingNote && viewingNote.id === id) {
+        setViewingNote({ ...viewingNote, isPinned: !nextPinned });
+      }
+      showToast('Erro ao atualizar nota.', 'error');
+    }
   };
 
   const handleToggleArchiveNote = async (id: string, e: React.MouseEvent) => {
@@ -246,10 +285,29 @@ function NotesPlusWorkspace() {
     showToast(nextState === 'archived' ? 'Nota movida para o Arquivo 📦' : 'Nota desarquivada ✨');
   };
 
-  const handleMoveToTrash = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    await repository.deleteNote(id, false);
-    showToast('Nota movida para a Lixeira 🗑️');
+  const handleMoveToTrash = (id: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (isDetailModalOpen) {
+      setIsDetailModalOpen(false);
+      setViewingNote(null);
+    }
+    const note = notes.find((n) => n.id === id);
+    setConfirmState({
+      isOpen: true,
+      title: `${t.common.delete}?`,
+      message: note
+        ? `Deseja mover "${note.title}" para a lixeira? Você poderá restaurá-la a qualquer momento.`
+        : 'Deseja mover esta nota para a lixeira?',
+      confirmLabel: t.common.delete,
+      cancelLabel: t.common.cancel,
+      variant: 'danger',
+      onConfirm: () => {
+        setConfirmState((prev) => ({ ...prev, isOpen: false }));
+        // Start cartoon delete animation (card encolhe, gira e desaparece com estrelas)
+        pendingDeleteActions.current.set(id, false);
+        setDeletingNoteIds((prev) => [...prev, id]);
+      },
+    });
   };
 
   const handleRestoreFromTrash = async (id: string, e: React.MouseEvent) => {
@@ -258,21 +316,43 @@ function NotesPlusWorkspace() {
     showToast('Nota restaurada da Lixeira ♻️');
   };
 
-  const handlePermanentDelete = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handlePermanentDelete = (id: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (isDetailModalOpen) {
+      setIsDetailModalOpen(false);
+      setViewingNote(null);
+    }
+    const note = notes.find((n) => n.id === id);
     setConfirmState({
       isOpen: true,
-      title: t.common.deletePermanent + '?',
-      message: 'Esta nota será excluída permanentemente. Esta ação cartoon não pode ser desfeita.',
+      title: `${t.common.deletePermanent}?`,
+      message: note
+        ? `Tem certeza que deseja excluir permanentemente "${note.title}"? Esta ação cartoon não pode ser desfeita.`
+        : 'Esta nota será excluída permanentemente. Esta ação cartoon não pode ser desfeita.',
       confirmLabel: t.common.deletePermanent,
       cancelLabel: t.common.cancel,
       variant: 'danger',
-      onConfirm: async () => {
-        await repository.deleteNote(id, true);
+      onConfirm: () => {
         setConfirmState((prev) => ({ ...prev, isOpen: false }));
-        showToast('Nota excluída permanentemente! ❌');
+        // Start cartoon delete animation (card encolhe, gira e desaparece com estrelas)
+        pendingDeleteActions.current.set(id, true);
+        setDeletingNoteIds((prev) => [...prev, id]);
       },
     });
+  };
+
+  const handleDeleteAnimationComplete = async (id: string) => {
+    const isPermanent = pendingDeleteActions.current.get(id) ?? false;
+    pendingDeleteActions.current.delete(id);
+
+    try {
+      await repository.deleteNote(id, isPermanent);
+      showToast(isPermanent ? 'Nota excluída permanentemente! ❌' : 'Nota movida para a Lixeira 🗑️');
+    } catch (e) {
+      showToast('Erro ao excluir nota.', 'error');
+    } finally {
+      setDeletingNoteIds((prev) => prev.filter((item) => item !== id));
+    }
   };
 
   // Folder CRUD
@@ -492,6 +572,9 @@ function NotesPlusWorkspace() {
             onView={handleOpenViewNote}
             onOpenHistory={handleOpenHistory}
             onAddNewForDate={() => handleOpenCreateNote()}
+            deletingNoteIds={deletingNoteIds}
+            onDeleteAnimationComplete={handleDeleteAnimationComplete}
+            reducedMotion={profile?.preferences?.reducedMotion}
           />
         ) : (
           <>
@@ -660,6 +743,10 @@ function NotesPlusWorkspace() {
                         onView={handleOpenViewNote}
                         onOpenHistory={handleOpenHistory}
                         bgColor={getBgColorClass(note.color)}
+                        isDeleting={deletingNoteIds.includes(note.id)}
+                        onDeleteAnimationComplete={handleDeleteAnimationComplete}
+                        isJustSaved={justSavedNoteId === note.id}
+                        reducedMotion={profile?.preferences?.reducedMotion}
                       />
                     ))}
                   </div>
@@ -710,6 +797,10 @@ function NotesPlusWorkspace() {
                         onOpenHistory={handleOpenHistory}
                         bgColor={getBgColorClass(note.color)}
                         isTrashView={currentNav === 'trash'}
+                        isDeleting={deletingNoteIds.includes(note.id)}
+                        onDeleteAnimationComplete={handleDeleteAnimationComplete}
+                        isJustSaved={justSavedNoteId === note.id}
+                        reducedMotion={profile?.preferences?.reducedMotion}
                       />
                     ))}
                   </div>

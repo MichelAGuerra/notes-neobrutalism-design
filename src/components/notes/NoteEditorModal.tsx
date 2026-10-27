@@ -7,7 +7,8 @@ import { CustomInput } from '../common/CustomInput';
 import { CustomSelect, SelectOption } from '../common/CustomSelect';
 import { CustomTextarea } from '../common/CustomTextarea';
 import { CustomButton } from '../common/CustomButton';
-import { animateModalEnter } from '../../lib/gsap';
+import { CartoonStarBurst } from './CartoonStarBurst';
+import { animateModalEnter, animateCartoonSave } from '../../lib/gsap';
 
 export interface NoteEditorModalProps {
   isOpen: boolean;
@@ -42,8 +43,11 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   onOpenTemplates,
   reducedMotion = false,
 }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const modalRef = useRef<HTMLDivElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const saveStampRef = useRef<HTMLDivElement>(null);
+  const saveBurstRef = useRef<HTMLDivElement>(null);
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -53,6 +57,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const [titleError, setTitleError] = useState('');
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const [templateName, setTemplateName] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   // 5-minute auto-snapshot timer tracking
   const autoSnapshotTimer = useRef<NodeJS.Timeout | null>(null);
@@ -73,6 +78,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
     }
     setTitleError('');
     setIsSavingTemplate(false);
+    setIsSaving(false);
 
     if (isOpen && modalRef.current) {
       animateModalEnter(modalRef.current, reducedMotion);
@@ -100,15 +106,38 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
     };
   }, [initialNote, defaultFolderId, folders, isOpen, reducedMotion]);
 
+  // Cartoon Save Animation trigger
+  useEffect(() => {
+    if (isSaving) {
+      animateCartoonSave({
+        modalElement: modalRef.current,
+        buttonElement: saveButtonRef.current,
+        stampElement: saveStampRef.current,
+        particlesContainer: saveBurstRef.current,
+        reducedMotion,
+        onComplete: () => {
+          onSave({
+            title: title.trim(),
+            content: content.trim(),
+            folderId,
+            color,
+            tagIds: selectedTagIds,
+          });
+          setIsSaving(false);
+        },
+      });
+    }
+  }, [isSaving]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape' && isOpen && !isSaving) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, isSaving, onClose]);
 
   if (!isOpen) return null;
 
@@ -123,16 +152,17 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      setTitleError('Por favor, informe o título da nota!');
+      setTitleError(
+        lang === 'pt-BR'
+          ? 'Por favor, informe o título da nota!'
+          : lang === 'es'
+          ? '¡Por favor, ingrese el título de la nota!'
+          : 'Please enter the note title!'
+      );
       return;
     }
-    onSave({
-      title: title.trim(),
-      content: content.trim(),
-      folderId,
-      color,
-      tagIds: selectedTagIds,
-    });
+    if (isSaving) return;
+    setIsSaving(true);
   };
 
   const handleCreateTemplate = async () => {
@@ -159,13 +189,36 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
         ref={modalRef}
         role="dialog"
         aria-modal="true"
-        className="bg-white border-4 border-black rounded-3xl p-6 md:p-8 w-full max-w-2xl shadow-[8px_8px_0px_0px_#000] relative my-6 max-h-[92vh] flex flex-col"
+        className="bg-white border-4 border-black rounded-3xl p-6 md:p-8 w-full max-w-2xl shadow-[8px_8px_0px_0px_#000] relative my-6 max-h-[92vh] flex flex-col overflow-visible"
+        style={{ willChange: 'transform, opacity' }}
       >
+        {/* CARTOON SAVE STAMP & STAR BURST ANIMATION */}
+        {isSaving && (
+          <div className="absolute inset-0 z-50 pointer-events-none flex items-center justify-center overflow-visible">
+            <CartoonStarBurst containerRef={saveBurstRef} />
+            <div
+              ref={saveStampRef}
+              className="px-6 py-4 bg-[#FFDE59] border-4 border-black rounded-3xl shadow-[8px_8px_0px_0px_#000] flex items-center space-x-3 select-none z-50"
+              style={{ willChange: 'transform, opacity' }}
+            >
+              <div className="w-10 h-10 bg-white border-3 border-black rounded-2xl flex items-center justify-center shadow-[2px_2px_0px_0px_#000]">
+                <Sparkles className="w-6 h-6 text-black stroke-[3] fill-yellow-400" />
+              </div>
+              <span className="font-black text-xl md:text-2xl text-black uppercase tracking-wider">
+                {initialNote
+                  ? (lang === 'pt-BR' ? 'ATUALIZADA! ✏️' : lang === 'es' ? '¡ACTUALIZADA! ✏️' : 'UPDATED! ✏️')
+                  : (lang === 'pt-BR' ? 'NOTA SALVA! 🚀' : lang === 'es' ? '¡NOTA GUARDADA! 🚀' : 'NOTE SAVED! 🚀')}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* CLOSE BUTTON */}
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 bg-rose-400 hover:bg-rose-500 border-2 border-black p-1.5 rounded-xl shadow-[2px_2px_0px_0px_#000] active:translate-y-0.5 cursor-pointer"
+          disabled={isSaving}
+          className="absolute top-4 right-4 bg-rose-400 hover:bg-rose-500 border-2 border-black p-1.5 rounded-xl shadow-[2px_2px_0px_0px_#000] active:translate-y-0.5 cursor-pointer disabled:opacity-40"
           title={t.common.cancel}
         >
           <X className="w-5 h-5 stroke-[3]" />
@@ -351,15 +404,31 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
               variant="secondary"
               size="md"
               onClick={onClose}
+              disabled={isSaving}
             >
               {t.common.cancel}
             </CustomButton>
             <CustomButton
+              ref={saveButtonRef}
               type="submit"
               variant="primary"
               size="md"
+              disabled={isSaving}
             >
-              {initialNote ? 'Atualizar Nota ✏️' : 'Salvar Nota 🚀'}
+              {isSaving ? (
+                <span className="flex items-center space-x-2">
+                  <Sparkles className="w-4 h-4 text-black animate-spin" />
+                  <span>
+                    {initialNote
+                      ? (lang === 'pt-BR' ? 'Atualizando...' : lang === 'es' ? 'Actualizando...' : 'Updating...')
+                      : (lang === 'pt-BR' ? 'Salvando...' : lang === 'es' ? 'Guardando...' : 'Saving...')}
+                  </span>
+                </span>
+              ) : (
+                initialNote
+                  ? (lang === 'pt-BR' ? 'Atualizar Nota ✏️' : lang === 'es' ? 'Actualizar Nota ✏️' : 'Update Note ✏️')
+                  : (lang === 'pt-BR' ? 'Salvar Nota 🚀' : lang === 'es' ? 'Guardar Nota 🚀' : 'Save Note 🚀')
+              )}
             </CustomButton>
           </div>
         </form>

@@ -17,6 +17,9 @@ export interface CalendarViewProps {
   onView: (note: Note) => void;
   onOpenHistory?: (note: Note) => void;
   onAddNewForDate: (dateStr: string) => void;
+  deletingNoteIds?: string[];
+  onDeleteAnimationComplete?: (id: string) => void;
+  reducedMotion?: boolean;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -30,6 +33,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onView,
   onOpenHistory,
   onAddNewForDate,
+  deletingNoteIds = [],
+  onDeleteAnimationComplete,
+  reducedMotion = false,
 }) => {
   const { lang, t } = useI18n();
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -316,6 +322,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   onView={onView}
                   onOpenHistory={onOpenHistory}
                   bgColor={getBgColorClass(note.color)}
+                  isDeleting={deletingNoteIds.includes(note.id)}
+                  onDeleteAnimationComplete={onDeleteAnimationComplete}
+                  reducedMotion={reducedMotion}
                 />
               ))}
             </div>

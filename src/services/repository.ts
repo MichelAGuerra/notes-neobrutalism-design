@@ -79,6 +79,7 @@ export class FirestoreNotesRepository implements NotesRepository {
         const notes: Note[] = [];
         snapshot.forEach((d) => {
           const data = d.data();
+          const isNotePinned = data.pinned !== undefined ? !!data.pinned : (data.isPinned !== undefined ? !!data.isPinned : false);
           notes.push({
             id: d.id,
             folderId: data.folderId || '',
@@ -86,7 +87,7 @@ export class FirestoreNotesRepository implements NotesRepository {
             content: data.content || '',
             searchableText: data.searchableText || '',
             color: data.color || 'yellow',
-            isPinned: !!data.pinned,
+            isPinned: isNotePinned,
             state: (data.state as NoteState) || (data.isTrashed ? 'trashed' : data.isArchived ? 'archived' : 'active'),
             isArchived: data.state === 'archived' || !!data.isArchived,
             isTrashed: data.state === 'trashed' || !!data.isTrashed,
@@ -183,7 +184,7 @@ export class FirestoreNotesRepository implements NotesRepository {
     const noteId = noteData.id || 'n_' + Date.now();
     const noteRef = doc(db, this.notesPath(), noteId);
 
-    // Fetch existing document to check for version concurrency & conflicts
+    // Fetch existing document to check for version concurrency & preserve existing fields
     let currentVersion = 1;
     let existingDocData: any = null;
 
@@ -191,33 +192,38 @@ export class FirestoreNotesRepository implements NotesRepository {
       const snap = await getDoc(noteRef);
       if (snap.exists()) {
         existingDocData = snap.data();
-        currentVersion = (existingDocData.version || 1) + 1;
+        currentVersion = createSnapshot ? ((existingDocData.version || 1) + 1) : (existingDocData.version || 1);
       }
     } catch (e) {
       // Offline read from cache
     }
 
     const now = new Date();
-    const formattedDate = noteData.date || `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
-    const formattedTime = noteData.time || (now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ', ' + now.toLocaleDateString('en-US', { weekday: 'long' }));
+    const formattedDate = noteData.date || existingDocData?.date || `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+    const formattedTime = noteData.time || existingDocData?.time || (now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ', ' + now.toLocaleDateString('en-US', { weekday: 'long' }));
 
-    const updatedNote: Note = {
+    const resolvedPinned = noteData.isPinned !== undefined
+      ? !!noteData.isPinned
+      : (existingDocData?.pinned !== undefined ? !!existingDocData.pinned : (existingDocData?.isPinned !== undefined ? !!existingDocData.isPinned : false));
+
+    const updatedNote: any = {
       id: noteId,
-      folderId: noteData.folderId || '',
-      title: noteData.title || 'Untitled Note',
-      content: noteData.content || '',
-      searchableText: `${noteData.title || ''} ${noteData.content || ''}`.toLowerCase(),
-      color: noteData.color || 'yellow',
-      isPinned: !!noteData.isPinned,
-      state: noteData.state || 'active',
-      isArchived: noteData.state === 'archived',
-      isTrashed: noteData.state === 'trashed',
-      tagIds: noteData.tagIds || [],
-      tags: noteData.tags || [],
+      folderId: noteData.folderId !== undefined ? noteData.folderId : (existingDocData?.folderId || ''),
+      title: noteData.title !== undefined ? noteData.title : (existingDocData?.title || 'Untitled Note'),
+      content: noteData.content !== undefined ? noteData.content : (existingDocData?.content || ''),
+      searchableText: `${noteData.title ?? existingDocData?.title ?? ''} ${noteData.content ?? existingDocData?.content ?? ''}`.toLowerCase(),
+      color: noteData.color !== undefined ? noteData.color : (existingDocData?.color || 'yellow'),
+      isPinned: resolvedPinned,
+      pinned: resolvedPinned,
+      state: noteData.state !== undefined ? noteData.state : (existingDocData?.state || 'active'),
+      isArchived: (noteData.state ?? existingDocData?.state) === 'archived',
+      isTrashed: (noteData.state ?? existingDocData?.state) === 'trashed',
+      tagIds: noteData.tagIds !== undefined ? noteData.tagIds : (existingDocData?.tagIds || []),
+      tags: noteData.tags !== undefined ? noteData.tags : (existingDocData?.tags || []),
       version: currentVersion,
       date: formattedDate,
       time: formattedTime,
-      createdAt: noteData.createdAt || now.toISOString(),
+      createdAt: noteData.createdAt || existingDocData?.createdAt || now.toISOString(),
       updatedAt: now.toISOString(),
     };
 
@@ -563,11 +569,13 @@ export class LocalStorageNotesRepository implements NotesRepository {
 
     if (existingIndex >= 0) {
       const existing = list[existingIndex];
+      const resolvedPinned = noteData.isPinned !== undefined ? !!noteData.isPinned : existing.isPinned;
       targetNote = {
         ...existing,
         ...noteData,
+        isPinned: resolvedPinned,
         searchableText: `${noteData.title ?? existing.title} ${noteData.content ?? existing.content}`.toLowerCase(),
-        version: (existing.version || 1) + 1,
+        version: createSnapshot ? ((existing.version || 1) + 1) : (existing.version || 1),
         date: formattedDate,
         time: formattedTime,
         updatedAt: now.toISOString(),
