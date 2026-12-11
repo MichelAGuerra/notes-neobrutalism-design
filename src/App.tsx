@@ -35,6 +35,9 @@ import { TemplatesModal } from './components/templates/TemplatesModal';
 import { VersionHistoryModal } from './components/history/VersionHistoryModal';
 import { SettingsModal } from './components/settings/SettingsModal';
 
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { AuthPage } from './components/auth/AuthPage';
+import { RouteSkeleton } from './components/common/RouteSkeleton';
 import { ConfirmDialog } from './components/common/ConfirmDialog';
 import { ToastContainer } from './components/common/ToastContainer';
 import { CustomButton } from './components/common/CustomButton';
@@ -61,6 +64,13 @@ function NotesPlusWorkspace() {
   // Sync state
   const [hasPendingWrites, setHasPendingWrites] = useState(false);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+
+  // Routing & navigation
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [isRouteLoading, setIsRouteLoading] = useState(false);
+  const currentPrimaryPathRef = useRef<string>('/notes');
+  const routeLoadingTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Navigation and filters
   const [currentNav, setCurrentNav] = useState<NavView>('all');
@@ -173,6 +183,68 @@ function NotesPlusWorkspace() {
       animateCardsStagger(cardsContainerRef.current, profile?.preferences?.reducedMotion);
     }
   }, [currentNav, searchQuery, noteTimeFilter, profile?.preferences?.reducedMotion]);
+
+  // Sync URL route with active view and trigger skeleton loading only on page view changes
+  useEffect(() => {
+    const path = location.pathname;
+
+    // 1. Modal overlay routes: do NOT trigger skeleton loading or view reset
+    if (path === '/settings') {
+      setIsSettingsModalOpen(true);
+      return;
+    }
+    if (path === '/templates') {
+      setIsTemplatesModalOpen(true);
+      return;
+    }
+    if (path === '/pro') {
+      setIsProModalOpen(true);
+      return;
+    }
+
+    // When on regular routes, close modals if they were open
+    setIsSettingsModalOpen(false);
+    setIsTemplatesModalOpen(false);
+    setIsProModalOpen(false);
+
+    // 2. Determine target nav view for primary page routes
+    let targetNav: NavView = 'all';
+    if (path === '/calendar') {
+      targetNav = 'calendar';
+    } else if (path === '/archive') {
+      targetNav = 'archive';
+    } else if (path === '/trash') {
+      targetNav = 'trash';
+    } else if (path.startsWith('/folder/')) {
+      targetNav = path.replace('/folder/', '');
+    } else if (path.startsWith('/tag/')) {
+      targetNav = path.replace('/tag/', '');
+    } else {
+      targetNav = 'all';
+    }
+
+    setCurrentNav(targetNav);
+
+    // 3. Only trigger route skeleton if moving to a genuinely new page view
+    const isNewView = currentPrimaryPathRef.current !== path;
+    currentPrimaryPathRef.current = path;
+
+    if (isNewView) {
+      if (routeLoadingTimerRef.current) {
+        clearTimeout(routeLoadingTimerRef.current);
+      }
+      setIsRouteLoading(true);
+      routeLoadingTimerRef.current = setTimeout(() => {
+        setIsRouteLoading(false);
+      }, 200);
+    }
+
+    return () => {
+      if (routeLoadingTimerRef.current) {
+        clearTimeout(routeLoadingTimerRef.current);
+      }
+    };
+  }, [location.pathname]);
 
   // Compute sync status
   const syncStatus: SyncStatus = useMemo(() => {
@@ -497,6 +569,17 @@ function NotesPlusWorkspace() {
     return folders.filter((f) => isWithinTimeFilter(f.createdAt, folderTimeFilter));
   }, [folders, folderTimeFilter]);
 
+  const handleSeedPrompts = async () => {
+    try {
+      const res = await repository.seedPromptNotes();
+      showToast(`🤖 ${res.importedNotes} Prompts de IA carregados com sucesso!`, 'success');
+      setCurrentNav('f_prompts');
+    } catch (err) {
+      console.error(err);
+      showToast('Erro ao carregar prompts de IA', 'error');
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F4F0EA] text-black font-sans flex flex-col md:flex-row antialiased selection:bg-yellow-300">
       {/* TOAST CONTAINER */}
@@ -541,6 +624,7 @@ function NotesPlusWorkspace() {
         onOpenSettingsModal={() => setIsSettingsModalOpen(true)}
         onOpenProModal={() => setIsProModalOpen(true)}
         onOpenExportModal={() => setIsExportModalOpen(true)}
+        onSeedPrompts={handleSeedPrompts}
         isProUnlocked={true}
       />
 
@@ -559,8 +643,18 @@ function NotesPlusWorkspace() {
           isProUnlocked={true}
         />
 
-        {/* CALENDAR VIEW */}
-        {currentNav === 'calendar' ? (
+        {/* ROUTE SKELETON LOADING OR ACTIVE VIEW */}
+        {isRouteLoading ? (
+          <RouteSkeleton
+            type={
+              currentNav === 'calendar'
+                ? 'calendar'
+                : currentNav === 'all'
+                ? 'folders'
+                : 'notes'
+            }
+          />
+        ) : currentNav === 'calendar' ? (
           <CalendarView
             notes={notes}
             folders={folders}
@@ -691,6 +785,31 @@ function NotesPlusWorkspace() {
                 )}
               </div>
 
+              {/* AI PROMPTS DIRECTORY BANNER */}
+              {currentNav === 'f_prompts' && (
+                <div className="mb-6 p-4 md:p-5 bg-[#FFDE59] border-4 border-black rounded-3xl shadow-[5px_5px_0px_0px_#000] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div className="flex items-center space-x-3">
+                    <div className="w-11 h-11 bg-white border-3 border-black rounded-2xl flex items-center justify-center font-black text-xl shadow-[2px_2px_0px_0px_#000] rotate-[-4deg] shrink-0">
+                      🤖
+                    </div>
+                    <div>
+                      <h4 className="font-black text-base uppercase leading-tight text-black">
+                        Guia Completo de Prompts para Recriação em IA
+                      </h4>
+                      <p className="text-xs font-bold text-black/80 mt-0.5">
+                        Copie os prompts estruturados abaixo para recriar este app do zero no Claude 3.7, Cursor, ChatGPT ou qualquer outra IA!
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={handleSeedPrompts}
+                    className="px-3.5 py-1.5 bg-white hover:bg-orange-100 border-3 border-black rounded-xl font-black text-xs uppercase shadow-[2px_2px_0px_0px_#000] active:translate-y-0.5 transition-all cursor-pointer shrink-0"
+                  >
+                    Restaurar Prompts
+                  </button>
+                </div>
+              )}
+
               {/* EMPTY STATE */}
               {filteredNotes.length === 0 && (
                 <div className="bg-white border-4 border-black rounded-3xl p-10 md:p-14 text-center shadow-[6px_6px_0px_0px_#000] my-6 animate-pop">
@@ -704,7 +823,17 @@ function NotesPlusWorkspace() {
                     {t.emptyState.noNotesDesc}
                   </p>
 
-                  {currentNav !== 'trash' && (
+                  {currentNav === 'f_prompts' ? (
+                    <CustomButton
+                      type="button"
+                      variant="primary"
+                      size="md"
+                      onClick={handleSeedPrompts}
+                      icon={<span className="text-base">🤖</span>}
+                    >
+                      Carregar Prompts de IA
+                    </CustomButton>
+                  ) : currentNav !== 'trash' && (
                     <CustomButton
                       type="button"
                       variant="primary"
@@ -892,7 +1021,12 @@ function NotesPlusWorkspace() {
       {/* TEMPLATES MODAL */}
       <TemplatesModal
         isOpen={isTemplatesModalOpen}
-        onClose={() => setIsTemplatesModalOpen(false)}
+        onClose={() => {
+          setIsTemplatesModalOpen(false);
+          if (location.pathname === '/templates') {
+            navigate(currentPrimaryPathRef.current || '/notes', { replace: true });
+          }
+        }}
         customTemplates={customTemplates}
         onSelectTemplate={handleSelectTemplate}
         reducedMotion={profile?.preferences?.reducedMotion}
@@ -914,7 +1048,12 @@ function NotesPlusWorkspace() {
       {/* SETTINGS MODAL */}
       <SettingsModal
         isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModalOpen(false)}
+        onClose={() => {
+          setIsSettingsModalOpen(false);
+          if (location.pathname === '/settings') {
+            navigate(currentPrimaryPathRef.current || '/notes', { replace: true });
+          }
+        }}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         reducedMotion={profile?.preferences?.reducedMotion}
       />
@@ -940,7 +1079,12 @@ function NotesPlusWorkspace() {
       {/* PRO SUPERPOWERS MODAL */}
       <ProModal
         isOpen={isProModalOpen}
-        onClose={() => setIsProModalOpen(false)}
+        onClose={() => {
+          setIsProModalOpen(false);
+          if (location.pathname === '/pro') {
+            navigate(currentPrimaryPathRef.current || '/notes', { replace: true });
+          }
+        }}
         isProUnlocked={true}
         onTogglePro={() => showToast('🎉 Pro Perks ativados!')}
       />
@@ -948,11 +1092,45 @@ function NotesPlusWorkspace() {
   );
 }
 
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { user, isGuest, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#F4F0EA] flex items-center justify-center p-6">
+        <div className="w-full max-w-4xl">
+          <RouteSkeleton type="notes" message="Carregando notas sincronizadas..." showHeaderMock={true} />
+        </div>
+      </div>
+    );
+  }
+
+  if (!user && !isGuest) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <>{children}</>;
+}
+
 export default function App() {
   return (
     <AuthProvider>
       <I18nProvider>
-        <NotesPlusWorkspace />
+        <Routes>
+          <Route path="/login" element={<AuthPage />} />
+          <Route path="/criarconta" element={<AuthPage />} />
+          <Route path="/register" element={<AuthPage />} />
+          <Route path="/esquecisenha" element={<AuthPage />} />
+          <Route path="/forgot-password" element={<AuthPage />} />
+          <Route
+            path="/*"
+            element={
+              <ProtectedRoute>
+                <NotesPlusWorkspace />
+              </ProtectedRoute>
+            }
+          />
+        </Routes>
       </I18nProvider>
     </AuthProvider>
   );

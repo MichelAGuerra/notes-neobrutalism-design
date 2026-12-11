@@ -1,17 +1,130 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Default-deny root rule
+
+    // =========================================================================
+    // 1. GLOBAL SAFETY NET: Default-Deny Catch-All
+    // =========================================================================
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // User-scoped private workspace: total isolation
-    match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    // =========================================================================
+    // 2. REUSABLE SECURITY PRIMITIVES & HELPERS
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
 
-      match /{subcollection=**} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // =========================================================================
+    // 3. ENTITY VALIDATION BLUEPRINTS
+    // =========================================================================
+
+    // User Profile Validation
+    function isValidUserProfile(data) {
+      return data.preferences is map
+        && (!('name' in data) || (data.name is string && data.name.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 200));
+    }
+
+    // Folder Validation
+    function isValidFolder(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.color is string && data.color.size() <= 30;
+    }
+
+    // Note Document Validation
+    function isValidNote(data) {
+      return data.title is string && data.title.size() <= 300
+        && (!('content' in data) || (data.content is string && data.content.size() <= 200000))
+        && (!('folderId' in data) || (data.folderId is string && data.folderId.size() <= 128))
+        && (!('color' in data) || (data.color is string && data.color.size() <= 40))
+        && (!('state' in data) || (data.state in ['active', 'archived', 'trashed']))
+        && (!('tagIds' in data) || (data.tagIds is list && data.tagIds.size() <= 50));
+    }
+
+    // Tag Validation
+    function isValidTag(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 50
+        && (!('color' in data) || (data.color is string && data.color.size() <= 30));
+    }
+
+    // Template Validation
+    function isValidTemplate(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.content is string && data.content.size() <= 200000;
+    }
+
+    // Note Version Snapshot Validation
+    function isValidNoteVersion(data) {
+      return data.content is string && data.content.size() <= 200000
+        && data.version is int;
+    }
+
+    // =========================================================================
+    // 4. USER WORKSPACE ROOT & SUBCOLLECTIONS (STRICT MULTI-TENANT ISOLATION)
+    // =========================================================================
+    match /users/{userId} {
+      // User Profile document
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false; // Users can never list the entire users collection
+      allow create, update: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming());
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Folders Subcollection
+      match /folders/{folderId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(folderId) && isValidFolder(incoming());
+        allow update: if isOwner(userId) && isValidId(folderId) && isValidFolder(incoming());
+        allow delete: if isOwner(userId) && isValidId(folderId);
+      }
+
+      // Notes Subcollection
+      match /notes/{noteId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(noteId) && isValidNote(incoming());
+        allow update: if isOwner(userId) && isValidId(noteId) && isValidNote(incoming());
+        allow delete: if isOwner(userId) && isValidId(noteId);
+
+        // Note Version History Snapshots (Max 50 per note)
+        match /versions/{versionId} {
+          allow get, list: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidId(versionId) && isValidNoteVersion(incoming());
+          allow update: if false; // Snapshots are strictly immutable!
+          allow delete: if isOwner(userId) && isValidId(versionId);
+        }
+      }
+
+      // Tags Subcollection
+      match /tags/{tagId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(tagId) && isValidTag(incoming());
+        allow update: if isOwner(userId) && isValidId(tagId) && isValidTag(incoming());
+        allow delete: if isOwner(userId) && isValidId(tagId);
+      }
+
+      // Templates Subcollection
+      match /templates/{templateId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(templateId) && isValidTemplate(incoming());
+        allow update: if isOwner(userId) && isValidId(templateId) && isValidTemplate(incoming());
+        allow delete: if isOwner(userId) && isValidId(templateId);
       }
     }
   }

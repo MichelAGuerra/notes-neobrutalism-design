@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Search, X, User, Sparkles, Plus, Cloud, CloudOff, RefreshCw, Globe, Settings as SettingsIcon, LogIn } from 'lucide-react';
 import { NavView, Folder, Tag, SyncStatus, LanguageCode } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
@@ -29,6 +30,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSettings,
   isProUnlocked,
 }) => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { lang, setLang, t } = useI18n();
 
@@ -150,7 +152,10 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* SETTINGS BUTTON */}
         <button
-          onClick={onOpenSettings}
+          onClick={() => {
+            onOpenSettings();
+            navigate('/settings');
+          }}
           className="p-2 bg-white hover:bg-gray-100 border-3 border-black rounded-xl shadow-[2px_2px_0px_0px_#000] active:scale-95 transition-all cursor-pointer"
           title={t.common.preferences}
         >
@@ -160,7 +165,10 @@ export const Header: React.FC<HeaderProps> = ({
         {/* USER PROFILE OR SIGN IN BUTTON */}
         {user ? (
           <div
-            onClick={onOpenSettings}
+            onClick={() => {
+              onOpenSettings();
+              navigate('/settings');
+            }}
             className="flex items-center space-x-1.5 bg-white border-3 border-black rounded-xl p-1 shadow-[2px_2px_0px_0px_#000] cursor-pointer hover:bg-yellow-50 select-none"
             title={user.email || user.displayName || 'User'}
           >
@@ -173,7 +181,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         ) : (
           <button
-            onClick={onOpenAuth}
+            onClick={() => {
+              onOpenAuth();
+              navigate('/login');
+            }}
             className="flex items-center space-x-1 bg-[#FFDE59] hover:bg-[#ffe575] border-3 border-black rounded-xl py-1.5 px-2.5 font-black text-xs uppercase shadow-[2px_2px_0px_0px_#000] active:translate-y-0.5 cursor-pointer"
           >
             <LogIn className="w-3.5 h-3.5 stroke-[3]" />

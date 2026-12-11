@@ -39,6 +39,7 @@ export interface NotesRepository {
 
   hasLegacyData(): boolean;
   migrateLegacyData(conflictPrefix: string): Promise<{ importedNotes: number; importedFolders: number }>;
+  seedPromptNotes(): Promise<{ importedNotes: number }>;
 }
 
 /**
@@ -452,6 +453,57 @@ export class FirestoreNotesRepository implements NotesRepository {
 
     return { importedNotes, importedFolders };
   }
+
+  async seedPromptNotes(): Promise<{ importedNotes: number }> {
+    const batch = writeBatch(db);
+    let importedNotes = 0;
+
+    // Ensure prompt folder
+    const promptFolder = INITIAL_FOLDERS.find((f) => f.id === 'f_prompts');
+    if (promptFolder) {
+      const folderRef = doc(db, this.foldersPath(), promptFolder.id);
+      batch.set(folderRef, {
+        name: promptFolder.name,
+        color: promptFolder.color,
+        createdAt: promptFolder.createdAt || new Date().toISOString(),
+      }, { merge: true });
+    }
+
+    // Ensure prompt tag
+    const tagRef = doc(db, this.tagsPath(), 't_prompts');
+    batch.set(tagRef, {
+      name: 'Prompts IA',
+      color: 'orange',
+      createdAt: new Date().toISOString(),
+    }, { merge: true });
+
+    // Seed prompt notes
+    const promptNotes = INITIAL_NOTES.filter((n) => n.id.startsWith('prompt_'));
+    for (const n of promptNotes) {
+      const ref = doc(db, this.notesPath(), n.id);
+      batch.set(ref, {
+        folderId: n.folderId,
+        title: n.title,
+        content: n.content,
+        searchableText: `${n.title} ${n.content}`.toLowerCase(),
+        color: n.color,
+        pinned: !!n.isPinned,
+        isPinned: !!n.isPinned,
+        state: n.state || 'active',
+        tagIds: n.tagIds || ['t_prompts'],
+        tags: n.tags || ['Prompts IA'],
+        version: n.version || 1,
+        date: n.date,
+        time: n.time,
+        createdAt: n.createdAt,
+        updatedAt: n.updatedAt,
+      }, { merge: true });
+      importedNotes++;
+    }
+
+    await batch.commit();
+    return { importedNotes };
+  }
 }
 
 /**
@@ -482,21 +534,71 @@ export class LocalStorageNotesRepository implements NotesRepository {
       const seededNotes: Note[] = INITIAL_NOTES.map(n => ({
         ...n,
         state: n.isTrashed ? 'trashed' : n.isArchived ? 'archived' : 'active',
-        tagIds: [],
+        tagIds: n.tagIds || [],
         version: 1,
         updatedAt: n.createdAt,
       }));
       localStorage.setItem(this.notesKey, JSON.stringify(seededNotes));
+    } else {
+      // Auto-merge prompt notes into existing local storage if missing
+      try {
+        const raw = localStorage.getItem(this.notesKey);
+        const existing: Note[] = raw ? JSON.parse(raw) : [];
+        const hasPromptNotes = existing.some(n => n.id.startsWith('prompt_'));
+        if (!hasPromptNotes) {
+          const promptNotes = INITIAL_NOTES.filter(n => n.id.startsWith('prompt_')).map(n => ({
+            ...n,
+            state: 'active' as NoteState,
+            tagIds: n.tagIds || ['t_prompts'],
+            version: 1,
+            updatedAt: n.createdAt,
+          }));
+          const merged = [...promptNotes, ...existing];
+          localStorage.setItem(this.notesKey, JSON.stringify(merged));
+        }
+      } catch (err) {
+        console.warn('Error auto-merging prompt notes in local storage', err);
+      }
     }
+
     if (!localStorage.getItem(this.foldersKey)) {
       localStorage.setItem(this.foldersKey, JSON.stringify(INITIAL_FOLDERS));
+    } else {
+      // Ensure f_prompts folder exists
+      try {
+        const rawFolders = localStorage.getItem(this.foldersKey);
+        const existingFolders: Folder[] = rawFolders ? JSON.parse(rawFolders) : [];
+        if (!existingFolders.some(f => f.id === 'f_prompts')) {
+          const promptFolder = INITIAL_FOLDERS.find(f => f.id === 'f_prompts');
+          if (promptFolder) {
+            existingFolders.unshift(promptFolder);
+            localStorage.setItem(this.foldersKey, JSON.stringify(existingFolders));
+          }
+        }
+      } catch (err) {
+        console.warn('Error auto-merging prompt folder in local storage', err);
+      }
     }
+
     if (!localStorage.getItem(this.tagsKey)) {
       localStorage.setItem(this.tagsKey, JSON.stringify([
+        { id: 't_prompts', name: 'Prompts IA', color: 'orange', createdAt: new Date().toISOString() },
         { id: 't1', name: 'Study', color: 'yellow', createdAt: new Date().toISOString() },
         { id: 't2', name: 'Work', color: 'cyan', createdAt: new Date().toISOString() },
         { id: 't3', name: 'Ideas', color: 'pink', createdAt: new Date().toISOString() },
       ]));
+    } else {
+      // Ensure t_prompts tag exists
+      try {
+        const rawTags = localStorage.getItem(this.tagsKey);
+        const existingTags: Tag[] = rawTags ? JSON.parse(rawTags) : [];
+        if (!existingTags.some(t => t.id === 't_prompts')) {
+          existingTags.unshift({ id: 't_prompts', name: 'Prompts IA', color: 'orange', createdAt: new Date().toISOString() });
+          localStorage.setItem(this.tagsKey, JSON.stringify(existingTags));
+        }
+      } catch (err) {
+        console.warn('Error auto-merging prompt tag in local storage', err);
+      }
     }
   }
 
@@ -759,5 +861,47 @@ export class LocalStorageNotesRepository implements NotesRepository {
 
   async migrateLegacyData(): Promise<{ importedNotes: number; importedFolders: number }> {
     return { importedNotes: 0, importedFolders: 0 };
+  }
+
+  async seedPromptNotes(): Promise<{ importedNotes: number }> {
+    // 1. Folder
+    const rawFolders = localStorage.getItem(this.foldersKey);
+    let folders: Folder[] = rawFolders ? JSON.parse(rawFolders) : [];
+    if (!folders.some((f) => f.id === 'f_prompts')) {
+      const promptFolder = INITIAL_FOLDERS.find((f) => f.id === 'f_prompts');
+      if (promptFolder) folders.unshift(promptFolder);
+      localStorage.setItem(this.foldersKey, JSON.stringify(folders));
+      this.notifyFolders();
+    }
+
+    // 2. Tag
+    const rawTags = localStorage.getItem(this.tagsKey);
+    let tags: Tag[] = rawTags ? JSON.parse(rawTags) : [];
+    if (!tags.some((t) => t.id === 't_prompts')) {
+      tags.unshift({ id: 't_prompts', name: 'Prompts IA', color: 'orange', createdAt: new Date().toISOString() });
+      localStorage.setItem(this.tagsKey, JSON.stringify(tags));
+      this.notifyTags();
+    }
+
+    // 3. Notes
+    const rawNotes = localStorage.getItem(this.notesKey);
+    let notes: Note[] = rawNotes ? JSON.parse(rawNotes) : [];
+    const promptNotes = INITIAL_NOTES.filter((n) => n.id.startsWith('prompt_'));
+    let importedNotes = 0;
+
+    for (const pn of promptNotes) {
+      const existingIdx = notes.findIndex((n) => n.id === pn.id);
+      if (existingIdx >= 0) {
+        notes[existingIdx] = { ...pn };
+      } else {
+        notes.unshift({ ...pn });
+      }
+      importedNotes++;
+    }
+
+    localStorage.setItem(this.notesKey, JSON.stringify(notes));
+    this.notifyNotes();
+
+    return { importedNotes };
   }
 }

@@ -4,12 +4,17 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { 
   auth, 
   db, 
-  googleProvider, 
+  googleProvider,
+  githubProvider,
   signInWithPopup, 
   fbSignOut, 
   sendSignInLinkToEmail, 
   isSignInWithEmailLink, 
   signInWithEmailLink,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  updateProfile,
   handleFirestoreError,
   OperationType,
   testFirestoreConnection
@@ -22,6 +27,10 @@ interface AuthContextType {
   loading: boolean;
   isGuest: boolean;
   signInWithGoogle: () => Promise<void>;
+  signInWithGithub: () => Promise<void>;
+  signInWithEmail: (email: string, pass: string) => Promise<void>;
+  signUpWithEmail: (email: string, pass: string, name: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   sendEmailLink: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   continueAsGuest: () => void;
@@ -49,7 +58,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signInWithEmailLink(auth, email, window.location.href)
           .then(() => {
             window.localStorage.removeItem('emailForSignIn');
-            // Remove token from query URL for clean state
             window.history.replaceState({}, document.title, window.location.pathname);
           })
           .catch((err) => console.error('Error signing in with email link:', err));
@@ -105,7 +113,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
-      console.error('Google Sign In Error:', error);
+      console.warn('Google Sign In failed:', (error as { code?: string })?.code || error);
+      throw error;
+    }
+  };
+
+  const signInWithGithub = async () => {
+    try {
+      await signInWithPopup(auth, githubProvider);
+    } catch (error) {
+      console.warn('GitHub Sign In failed:', (error as { code?: string })?.code || error);
+      throw error;
+    }
+  };
+
+  const signInWithEmail = async (email: string, pass: string) => {
+    try {
+      await signInWithEmailAndPassword(auth, email, pass);
+    } catch (error) {
+      console.warn('Email Sign In failed:', (error as { code?: string })?.code || error);
+      throw error;
+    }
+  };
+
+  const signUpWithEmail = async (email: string, pass: string, name: string) => {
+    try {
+      const res = await createUserWithEmailAndPassword(auth, email, pass);
+      if (res.user && name) {
+        await updateProfile(res.user, { displayName: name });
+      }
+    } catch (error) {
+      console.warn('Email Sign Up failed:', (error as { code?: string })?.code || error);
+      throw error;
+    }
+  };
+
+  const resetPassword = async (email: string) => {
+    try {
+      await sendPasswordResetEmail(auth, email);
+    } catch (error) {
+      console.warn('Reset Password failed:', (error as { code?: string })?.code || error);
       throw error;
     }
   };
@@ -123,8 +170,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await fbSignOut(auth);
     setUser(null);
     setProfile(null);
-    setIsGuest(true);
-    localStorage.setItem('notes_plus_guest_mode', 'true');
+    setIsGuest(false);
+    localStorage.removeItem('notes_plus_guest_mode');
   };
 
   const continueAsGuest = () => {
@@ -133,24 +180,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updatePreferences = async (newPrefs: Partial<UserPreferences>) => {
-    if (profile) {
-      const updatedProfile: UserProfile = {
-        ...profile,
+    if (newPrefs.language) {
+      localStorage.setItem('notes_plus_lang', newPrefs.language);
+    }
+    if (newPrefs.reducedMotion !== undefined) {
+      localStorage.setItem('notes_plus_reduced_motion', String(newPrefs.reducedMotion));
+    }
+
+    setProfile((prev) => {
+      const base = prev || {
+        uid: user?.uid || 'guest',
+        name: user?.displayName || 'Cartoon Doodler',
+        email: user?.email || '',
         preferences: {
-          ...profile.preferences,
+          theme: 'cartoon-light',
+          language: (localStorage.getItem('notes_plus_lang') as LanguageCode) || 'pt-BR',
+          reducedMotion: localStorage.getItem('notes_plus_reduced_motion') === 'true',
+        },
+        updatedAt: new Date().toISOString(),
+      };
+      return {
+        ...base,
+        preferences: {
+          ...base.preferences,
           ...newPrefs,
         },
         updatedAt: new Date().toISOString(),
       };
-      setProfile(updatedProfile);
+    });
 
-      if (user) {
-        try {
-          const userDocRef = doc(db, 'users', user.uid);
-          await setDoc(userDocRef, updatedProfile, { merge: true });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
-        }
+    if (user) {
+      try {
+        const userDocRef = doc(db, 'users', user.uid);
+        await setDoc(
+          userDocRef,
+          {
+            preferences: newPrefs,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn('Could not sync preferences to Firestore right now:', err);
       }
     }
   };
@@ -163,6 +234,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         isGuest,
         signInWithGoogle,
+        signInWithGithub,
+        signInWithEmail,
+        signUpWithEmail,
+        resetPassword,
         sendEmailLink,
         signOut,
         continueAsGuest,
